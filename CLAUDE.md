@@ -45,6 +45,6 @@ After changing an operation, regenerate `docs/openapi.json` (from `GET /openapi.
 - Command-line interfaces use [clyops](https://clyops.io); option names are the documented environment variables. Credentials use the `secret` rule.
 - Errors: return `Error` variants from core; HTTP status and code come from `Error::status()` and `code()`. Add a message for a new code in `ui/src/lib/api.ts`.
 - Audit every account change and meeting mutation with `store::audit`.
-- Treat all meeting content as untrusted text: never render it as HTML.
+- Treat all meeting content as untrusted text. Render it as HTML only through `renderMarkdown` (`ui/src/lib/markdown.ts`, raw HTML off, unsafe links dropped, images shown as links); everywhere else use plain text.
 - Destructive console actions need a confirm dialog.
 - Logging uses `tracing`; never log tokens, request bodies or OAuth query strings.

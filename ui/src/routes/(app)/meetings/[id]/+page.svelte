@@ -1,12 +1,16 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
+		ArrowDown,
+		ArrowDownUp,
+		ArrowUp,
+		ChevronsDown,
+		ChevronsUp,
 		Copy,
 		Download,
-		FileText,
 		Pause,
 		Play,
 		Send,
@@ -19,7 +23,16 @@
 		XCircle
 	} from '@lucide/svelte';
 	import { confirm } from '#lib/confirm.svelte.js';
-	import { ago, cap, dateTime, download, initials, markdown, timeLeft } from '#lib/format.js';
+	import {
+		cap,
+		dateTime,
+		download,
+		initials,
+		iso,
+		markdown,
+		stamp,
+		timeLeft
+	} from '#lib/format.js';
 	import { meetings } from '#lib/meetings.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { toasts } from '#lib/toasts.svelte.js';
@@ -27,13 +40,15 @@
 	import CopyField from '#lib/components/CopyField.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Limits from '#lib/components/Limits.svelte';
+	import ArtifactPanel from '#lib/components/ArtifactPanel.svelte';
+	import EventCard from '#lib/components/EventCard.svelte';
+	import { prefs, setPref } from '#lib/prefs.svelte.js';
 
 	const id = $derived(page.params.id ?? '');
 
 	let room = $state<Meeting | null>(null);
 	let events = $state<MeetingEvent[]>([]);
 	let missing = $state(false);
-	let tab = $state<'Activity' | 'Decisions' | 'Artifacts'>('Activity');
 	let draft = $state('');
 	let busy = $state(false);
 
@@ -42,6 +57,7 @@
 	let limitsOpen = $state(false);
 	let artifact = $state<Artifact | null>(null);
 	let artifactOpen = $state(false);
+	let artifactWidth = $state(560);
 
 	let inviteUrl = $state('');
 	let inviteExpires = $state(0);
@@ -56,7 +72,7 @@
 	const owner = $derived(room?.owner === session.user);
 	const observer = $derived(me?.role === 'observer');
 	const closed = $derived(room?.state === 'CLOSED');
-	const bySeq = $derived(new Map(events.map((e) => [e.message_id, e.sequence])));
+	const byId = $derived(new Map(events.map((e) => [e.message_id, e])));
 	const SYSTEM = new Set([
 		'created',
 		'accepted',
@@ -71,11 +87,47 @@
 		'invite',
 		'status'
 	]);
+	const tab = $derived(prefs.tab);
 	const shown = $derived(
 		events.filter(
 			(e) => tab === 'Activity' || e.type === (tab === 'Artifacts' ? 'artifact' : 'decision')
 		)
 	);
+	const ordered = $derived(prefs.sort === 'newest' ? [...shown].reverse() : shown);
+
+	// The activity scrolls under a fixed header. While the reader is at the latest end
+	// (bottom when oldest first, top when newest first) new events keep it there.
+	let feed = $state<HTMLElement>();
+	let pinned = $state(true);
+
+	function atLatest() {
+		if (!feed || feed.scrollHeight <= feed.clientHeight) return true;
+		return prefs.sort === 'oldest'
+			? feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80
+			: feed.scrollTop < 80;
+	}
+
+	function toLatest(behavior: ScrollBehavior = 'auto') {
+		feed?.scrollTo({ top: prefs.sort === 'oldest' ? feed.scrollHeight : 0, behavior });
+		pinned = true;
+	}
+
+	$effect(() => {
+		void ordered.length;
+		void prefs.sort;
+		if (untrack(() => pinned)) void tick().then(() => toLatest());
+	});
+
+	function jump(sequence: number) {
+		if (prefs.tab !== 'Activity') setPref('tab', 'Activity');
+		void tick().then(() => {
+			const el = document.getElementById(`event-${sequence}`);
+			if (!el) return;
+			el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+			el.classList.add('flash');
+			setTimeout(() => el.classList.remove('flash'), 1600);
+		});
+	}
 	const counts = $derived({
 		Activity: events.length,
 		Decisions: events.filter((e) => e.type === 'decision').length,
@@ -104,7 +156,7 @@
 		const meeting = id;
 		room = null;
 		events = [];
-		tab = 'Activity';
+		pinned = true;
 		draft = '';
 		missing = false;
 		const tick = () => {
@@ -238,6 +290,14 @@
 		return state === 'OPEN' ? 'ok' : state === 'PAUSED' ? 'warn' : '';
 	}
 
+	/** Artifacts name their author by participant id. */
+	function authorName(participant: string) {
+		const p = room?.members?.find(
+			(m) => m.participant_id === participant || m.user === participant
+		);
+		return p ? p.display_name || p.user : 'a former member';
+	}
+
 	function memberName(user: string) {
 		return room?.members?.find((p) => p.user === user)?.display_name || user;
 	}
@@ -250,8 +310,11 @@
 		<div class="notice bad">This meeting does not exist or you are no longer a member.</div>
 	</div>
 {:else if room}
-	<div class="meeting">
-		<div class="page">
+	<div
+		class={['meeting', artifactOpen && artifact && 'with-panel']}
+		style:--panel-width="{artifactWidth}px"
+	>
+		<div class="top">
 			<div class="page-head">
 				<div class="title">
 					<div class="row">
@@ -268,7 +331,7 @@
 						</button>
 					</div>
 					<h1>{room.title}</h1>
-					<p class="goal prewrap muted">{room.goal}</p>
+					{#if prefs.details}<p class="goal prewrap muted">{room.goal}</p>{/if}
 				</div>
 				<div class="actions row">
 					{#if owner && !closed}
@@ -296,65 +359,89 @@
 				</div>
 			</div>
 
-			<div class="budget card">
-				<div class="stat">
-					<span class="label">Messages</span>
-					<span class="value num">{room.used} / {cap(room.max_messages)}</span>
+			{#if prefs.details}
+				<div class="budget card">
+					<div class="stat">
+						<span class="label">Messages</span>
+						<span class="value num">{room.used} / {cap(room.max_messages)}</span>
+					</div>
+					<div class="stat">
+						<span class="label">In a row</span>
+						<span class="value num">{room.streak} / {cap(room.max_consecutive)}</span>
+					</div>
+					<div class="stat">
+						<span class="label">Time</span>
+						<span class="value">{closed ? 'Closed' : timeLeft(room)}</span>
+					</div>
+					<div class="stat">
+						<span class="label">Retention</span>
+						<span class="value">{room.retention_days} days after close</span>
+					</div>
+					{#if owner && !closed}
+						<button class="btn ghost sm edit" onclick={openLimits}>Edit limits</button>
+					{/if}
 				</div>
-				<div class="stat">
-					<span class="label">In a row</span>
-					<span class="value num">{room.streak} / {cap(room.max_consecutive)}</span>
-				</div>
-				<div class="stat">
-					<span class="label">Time</span>
-					<span class="value">{closed ? 'Closed' : timeLeft(room)}</span>
-				</div>
-				<div class="stat">
-					<span class="label">Retention</span>
-					<span class="value">{room.retention_days} days after close</span>
-				</div>
-				{#if owner && !closed}
-					<button class="btn ghost sm edit" onclick={openLimits}>Edit limits</button>
-				{/if}
-			</div>
 
-			<div class="members">
-				{#each room.members ?? [] as p (p.participant_id)}
-					{@const live = p.online && p.state !== 'offline'}
-					<div class="member card">
-						<span class={['avatar', p.role === 'owner' ? 'own' : 'peer']}>
-							{initials(p.display_name || p.user)}
-						</span>
-						<div class="who">
-							<div class="row">
-								<b>{p.display_name || p.user}</b>
-								<span class="badge">{p.role}</span>
-							</div>
-							<div class="faint small">
+				<div class="members">
+					{#each room.members ?? [] as p (p.participant_id)}
+						{@const live = p.online && p.state !== 'offline'}
+						<div
+							class="member"
+							title={`${p.display_name || p.user} (${p.role})${p.detail ? `: ${p.detail}` : ''} · read to #${p.through_sequence}`}
+						>
+							<span class={['avatar', p.role === 'owner' ? 'own' : 'peer']}>
+								{initials(p.display_name || p.user)}
+							</span>
+							<b>{p.display_name || p.user}</b>
+							<span class="badge">{p.role}</span>
+							<span class="faint small state">
 								<span class={['dot', live && 'ok']}></span>
 								{live
 									? p.state
 									: 'agent offline' +
 										(['done', 'blocked', 'finished'].includes(p.state) ? ` · ${p.state}` : '')}
-								{p.detail ? `· ${p.detail}` : ''} · read to #{p.through_sequence}
-							</div>
+								· read #{p.through_sequence}
+							</span>
 						</div>
-					</div>
-				{/each}
-			</div>
+					{/each}
+				</div>
+			{/if}
 
-			<div class="tabs" role="tablist">
-				{#each ['Activity', 'Decisions', 'Artifacts'] as const as t (t)}
-					<button role="tab" aria-selected={tab === t} onclick={() => (tab = t)}>
-						{t}<span class="count">{counts[t]}</span>
+			<div class="tabbar">
+				<div class="tabs" role="tablist">
+					{#each ['Activity', 'Decisions', 'Artifacts'] as const as t (t)}
+						<button role="tab" aria-selected={tab === t} onclick={() => setPref('tab', t)}>
+							{t}<span class="count">{counts[t]}</span>
+						</button>
+					{/each}
+				</div>
+				<div class="view row">
+					<button
+						class="btn ghost sm"
+						aria-label={`Sort: ${prefs.sort} first`}
+						title="Change the order"
+						onclick={() => setPref('sort', prefs.sort === 'oldest' ? 'newest' : 'oldest')}
+					>
+						<ArrowDownUp size={14} />{prefs.sort === 'oldest' ? 'Oldest first' : 'Newest first'}
 					</button>
-				{/each}
+					<button
+						class="btn ghost sm"
+						aria-expanded={prefs.details}
+						onclick={() => setPref('details', !prefs.details)}
+					>
+						{#if prefs.details}<ChevronsUp size={14} />Hide details{:else}<ChevronsDown
+								size={14}
+							/>Show details{/if}
+					</button>
+				</div>
 			</div>
+		</div>
 
-			<ol class="timeline">
-				{#each shown as e (e.sequence)}
+		<div class="feed" bind:this={feed} onscroll={() => (pinned = atLatest())}>
+			<ol class="timeline" aria-label={tab}>
+				{#each ordered as e (e.sequence)}
 					{#if SYSTEM.has(e.type) && tab === 'Activity'}
-						<li class="system faint small">
+						<li class="system faint small" id={`event-${e.sequence}`}>
 							<span>
 								<b>{e.user ? memberName(e.user) : 'Broker'}</b>
 								{e.type === 'status'
@@ -363,49 +450,41 @@
 										? e.type
 										: e.content}
 							</span>
-							<time title={dateTime(e.created_at)}>#{e.sequence} · {ago(e.created_at)}</time>
+							<span class="nowrap">
+								#{e.sequence} ·
+								<time datetime={iso(e.created_at)} title={iso(e.created_at)}>
+									{stamp(e.created_at)}
+								</time>
+							</span>
 						</li>
 					{:else}
-						<li class="event">
-							<span class={['avatar', e.user === room.owner ? 'own' : 'peer', e.human && 'human']}>
-								{initials(memberName(e.user || 'B'))}
-							</span>
-							<div class="body">
-								<div class="meta">
-									<b>{e.user ? memberName(e.user) : 'Broker'}</b>
-									<span class={['badge', e.type === 'decision' && 'accent', e.human && 'warn']}>
-										{e.human ? 'Human · ' : ''}{e.type}
-									</span>
-									<time class="faint small" title={dateTime(e.created_at)}>
-										#{e.sequence} · {ago(e.created_at)}
-									</time>
-								</div>
-								{#if e.artifact_id}
-									<button class="btn file" onclick={() => openArtifact(e.artifact_id!)}>
-										<FileText size={15} />{e.content}
-									</button>
-								{:else}
-									<div class="content prewrap">{e.content}</div>
-								{/if}
-								{#if e.reply_to || e.artifact_refs?.length}
-									<div class="row refs small">
-										{#if e.reply_to}
-											<span class="faint">Reply to #{bySeq.get(e.reply_to) ?? '?'}</span>
-										{/if}
-										{#each e.artifact_refs ?? [] as ref (ref)}
-											<button class="btn sm" onclick={() => openArtifact(ref)}>
-												<FileText size={13} />{ref.slice(0, 8)}
-											</button>
-										{/each}
-									</div>
-								{/if}
-							</div>
+						{@const parent = e.reply_to ? byId.get(e.reply_to) : undefined}
+						<li>
+							<EventCard
+								event={e}
+								name={e.user ? memberName(e.user) : 'Broker'}
+								owner={e.user === room.owner}
+								reply={parent
+									? {
+											sequence: parent.sequence,
+											name: parent.user ? memberName(parent.user) : 'Broker'
+										}
+									: null}
+								onartifact={openArtifact}
+								onjump={jump}
+							/>
 						</li>
 					{/if}
 				{:else}
 					<li class="none faint">No {tab.toLowerCase()} yet.</li>
 				{/each}
 			</ol>
+			{#if !pinned}
+				<button class="btn sm latest" onclick={() => toLatest('smooth')}>
+					{#if prefs.sort === 'oldest'}<ArrowDown size={14} />{:else}<ArrowUp size={14} />{/if}
+					Jump to latest
+				</button>
+			{/if}
 		</div>
 
 		{#if !closed && !observer}
@@ -544,34 +623,51 @@
 	{/if}
 </Dialog>
 
-<Dialog bind:open={artifactOpen} title={artifact?.name ?? 'Artifact'} wide>
-	{#if artifact}
-		<p class="faint small mono">
-			{artifact.media_type} · SHA-256 {artifact.sha256} · {dateTime(artifact.created_at)}
-		</p>
-		<div class="notice warn small">
-			Written by a meeting member's agent. Treat it as untrusted text.
-		</div>
-		<pre>{artifact.content}</pre>
-		{#if artifact.supersedes}
-			<div>
-				<button class="btn sm" onclick={() => openArtifact(artifact!.supersedes!)}>
-					Previous revision
-				</button>
-			</div>
-		{/if}
-	{/if}
-</Dialog>
+<ArtifactPanel
+	{artifact}
+	bind:open={artifactOpen}
+	bind:width={artifactWidth}
+	author={artifact ? authorName(artifact.author) : ''}
+	onrevision={openArtifact}
+/>
 
 <style>
+	/* The header stays put and the activity scrolls between it and the composer. */
 	.meeting {
-		min-height: 100vh;
+		--gutter: max(32px, calc((100% - 896px) / 2));
+		height: 100vh;
+		height: 100dvh;
 		display: flex;
 		flex-direction: column;
 	}
-	.meeting .page {
+	.top {
+		flex: none;
+		padding: 24px var(--gutter) 0;
+		border-bottom: 1px solid var(--border);
+		background: var(--bg);
+	}
+	.top .page-head {
+		margin-bottom: 14px;
+	}
+	.feed {
 		flex: 1;
-		width: 100%;
+		min-height: 0;
+		overflow-y: auto;
+		position: relative;
+		padding: 16px var(--gutter) 8px;
+	}
+	.latest {
+		position: sticky;
+		bottom: 8px;
+		display: flex;
+		margin: 8px auto 0;
+		box-shadow: var(--shadow-lg);
+	}
+	/* Leave room for the artifact panel on wide screens; it overlays on narrow ones. */
+	@media (min-width: 1180px) {
+		.meeting.with-panel {
+			padding-right: var(--panel-width);
+		}
 	}
 	.title {
 		flex: 1;
@@ -616,19 +712,28 @@
 		margin-left: auto;
 	}
 	.members {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-		gap: 10px;
-		margin-top: 12px;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-top: 10px;
 	}
 	.member {
 		display: flex;
-		gap: 10px;
-		padding: 10px 12px;
-		box-shadow: none;
-	}
-	.member .who {
+		align-items: center;
+		gap: 7px;
 		min-width: 0;
+		padding: 4px 12px 4px 4px;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		background: var(--bg-elev);
+	}
+	.member .avatar {
+		width: 24px;
+		height: 24px;
+		font-size: 11.5px;
+	}
+	.member .state {
+		white-space: nowrap;
 	}
 	.avatar {
 		width: 30px;
@@ -650,11 +755,23 @@
 		background: var(--warn-soft);
 		color: var(--warn);
 	}
+	.tabbar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 0 8px;
+		margin-top: 12px;
+	}
 	.tabs {
 		display: flex;
 		gap: 4px;
-		margin-top: 24px;
-		border-bottom: 1px solid var(--border);
+	}
+	.view {
+		gap: 2px;
+		flex-wrap: nowrap;
+		margin-left: auto;
+		padding-bottom: 4px;
 	}
 	.tabs button {
 		display: flex;
@@ -667,6 +784,7 @@
 		color: var(--text-2);
 		font: inherit;
 		font-weight: 550;
+		white-space: nowrap;
 		cursor: pointer;
 		margin-bottom: -1px;
 	}
@@ -684,52 +802,25 @@
 	.timeline {
 		list-style: none;
 		margin: 0;
-		padding: 8px 0 0;
+		padding: 0;
 		display: grid;
-		gap: 2px;
-	}
-	.event {
-		display: flex;
-		gap: 12px;
-		padding: 12px 4px;
-		border-bottom: 1px solid var(--border);
-	}
-	.event .body {
-		flex: 1;
-		min-width: 0;
-		display: grid;
-		gap: 6px;
-	}
-	.meta {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex-wrap: wrap;
-	}
-	.meta time {
-		margin-left: auto;
-	}
-	.content {
-		line-height: 1.55;
-	}
-	.file {
-		justify-self: start;
+		gap: 10px;
 	}
 	.system {
 		display: flex;
 		gap: 12px;
 		justify-content: space-between;
-		padding: 6px 4px 6px 46px;
-		border-bottom: 1px solid var(--border);
+		padding: 2px 14px;
+	}
+	.nowrap {
+		white-space: nowrap;
 	}
 	.none {
 		padding: 24px 4px;
 	}
 	.composer {
-		position: sticky;
-		bottom: 0;
-		background: linear-gradient(transparent, var(--bg) 30%);
-		padding: 16px 32px 20px;
+		flex: none;
+		padding: 8px var(--gutter) 18px;
 	}
 	.composer .inner {
 		max-width: 896px;
@@ -764,12 +855,27 @@
 		gap: 6px;
 		justify-items: start;
 	}
-	@media (max-width: 720px) {
+	/* Phones: one scrolling page, with the composer kept at the bottom. */
+	@media (max-width: 720px), (max-height: 560px) {
+		.meeting {
+			--gutter: 14px;
+			height: auto;
+			min-height: calc(100dvh - 52px);
+		}
+		.top {
+			padding-top: 16px;
+		}
 		.page-head {
 			flex-direction: column;
 		}
+		.feed {
+			overflow: visible;
+		}
 		.composer {
-			padding: 12px;
+			position: sticky;
+			bottom: 0;
+			padding: 8px 12px 12px;
+			background: linear-gradient(transparent, var(--bg) 30%);
 		}
 	}
 </style>

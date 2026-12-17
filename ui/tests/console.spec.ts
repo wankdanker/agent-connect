@@ -103,6 +103,149 @@ test('meetings: limits, pause, invite, human messages', async ({ browser, page }
 	expect([...pageErrors, ...bobErrors]).toEqual([]);
 });
 
+test('artifacts open in a side panel with a safe Markdown preview', async ({ context, page }) => {
+	const pageErrors = errors(page);
+	let alerted = false;
+	page.on('dialog', (d) => {
+		alerted = true;
+		void d.dismiss();
+	});
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	const agent = { Authorization: `Bearer ${TOKENS.alice.agent}` };
+	const call = async (op: string, data: object) => {
+		const r = await page.request.post(`/v1/${op}`, { headers: agent, data });
+		expect(r.status(), op).toBe(200);
+		return r.json();
+	};
+	const room = (await call('create', { title: 'Artifact demo', goal: 'Preview Markdown' }))
+		.meeting_id as string;
+	await call('join', { meeting_id: room });
+	const content = [
+		'# Rollout plan',
+		'',
+		'1. **Read path** first',
+		'2. Backfill with `jobs`',
+		'',
+		'<script>alert(1)</script>',
+		'<img src=x onerror="alert(2)">',
+		'[bad](javascript:alert(3)) [docs](https://example.org/docs)',
+		'![chart](https://example.org/chart.png)'
+	].join('\n');
+	await call('artifact_put', {
+		meeting_id: room,
+		name: 'PLAN.md',
+		media_type: 'text/markdown',
+		content,
+		client_id: 'plan-1'
+	});
+
+	await page.goto('/login');
+	await signInWithToken(page, TOKENS.alice.human);
+	await page.goto(`/meetings/${room}`);
+	await page.getByRole('tab', { name: /Artifacts/ }).click();
+	await page.getByRole('button', { name: 'PLAN.md' }).click();
+
+	const panel = page.getByRole('complementary', { name: 'Artifact PLAN.md' });
+	await expect(panel).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(panel.getByRole('heading', { name: 'Rollout plan' })).toBeVisible();
+	await expect(panel.locator('.markdown strong')).toHaveText('Read path');
+	// Raw HTML shows as text; no script, image or javascript: link makes it into the page.
+	await expect(panel.getByText('<script>alert(1)</script>')).toBeVisible();
+	await expect(panel.locator('.markdown script, .markdown img')).toHaveCount(0);
+	await expect(panel.locator('.markdown a[href^="javascript"]')).toHaveCount(0);
+	await expect(panel.getByRole('link', { name: 'docs' })).toHaveAttribute('target', '_blank');
+	await expect(panel.getByRole('link', { name: 'Image: chart' })).toBeVisible();
+
+	await panel.getByRole('tab', { name: 'Raw' }).click();
+	await expect(panel.locator('pre.raw')).toHaveText(content);
+	await panel.getByRole('button', { name: 'Copy artifact' }).click();
+	await expect(panel.getByRole('button', { name: 'Copy artifact' })).toHaveText(/Copied/);
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+
+	// The meeting stays usable beside the panel.
+	await expect(page.getByLabel('Human message')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(panel).toHaveCount(0);
+	expect(alerted).toBe(false);
+	expect(pageErrors).toEqual([]);
+});
+
+test('activity: message cards, scrolling under a fixed header, remembered order', async ({
+	page
+}) => {
+	const pageErrors = errors(page);
+	const agent = { Authorization: `Bearer ${TOKENS.alice.agent}` };
+	const call = async (op: string, data: object) => {
+		const r = await page.request.post(`/v1/${op}`, { headers: agent, data });
+		expect(r.status(), op).toBe(200);
+		return r.json();
+	};
+	const room = (
+		await call('create', {
+			title: 'Long discussion',
+			goal: 'Scroll test',
+			limits: { minutes: 0, messages: 0, consecutive: 0 }
+		})
+	).meeting_id as string;
+	await call('join', { meeting_id: room });
+	const send = (n: number, extra: object = {}) =>
+		call('send', {
+			meeting_id: room,
+			client_message_id: `m${n}`,
+			type: n === 3 ? 'decision' : 'message',
+			content: `Point **${n}**\n\n- detail a\n- detail b`,
+			...extra
+		});
+	const first = await send(1);
+	for (let n = 2; n <= 24; n++) await send(n);
+	await send(25, { reply_to: first.message_id, content: 'Answering the *first* point' });
+
+	await page.goto('/login');
+	await signInWithToken(page, TOKENS.alice.human);
+	await page.goto(`/meetings/${room}`);
+	const cards = page.locator('article.event');
+	await expect(cards).toHaveCount(25);
+	// Markdown renders and times are machine-readable.
+	await expect(cards.first().locator('strong')).toHaveText('1');
+	await expect(cards.first().locator('time')).toHaveAttribute('datetime', /^\d{4}-\d\d-\d\dT/);
+	await expect(page.locator('article.event.decision')).toHaveCount(1);
+
+	// Oldest first starts at the bottom; the header stays while the activity scrolls.
+	const last = cards.last();
+	await expect(last).toBeInViewport();
+	await expect(cards.first()).not.toBeInViewport();
+	await expect(page.getByRole('heading', { name: 'Long discussion' })).toBeInViewport();
+	await expect(page.getByRole('tab', { name: /Activity/ })).toBeInViewport();
+
+	// A reply jumps to the message it answers.
+	await last.getByRole('button', { name: /Reply to #\d+ from alice/ }).click();
+	await expect(cards.first()).toBeInViewport();
+	await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
+	await page.getByRole('button', { name: 'Jump to latest' }).click();
+	await expect(last).toBeInViewport();
+
+	// Newest first, and hidden details, are remembered across reloads.
+	await page.getByRole('button', { name: 'Sort: oldest first' }).click();
+	await expect(cards.first()).toContainText('Answering the first point');
+	await page.getByRole('button', { name: 'Hide details' }).click();
+	await expect(page.locator('.budget')).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Sort: newest first' })).toBeVisible();
+	await expect(cards.first()).toContainText('Answering the first point');
+	await expect(cards.first()).toBeInViewport();
+	await expect(page.locator('.budget')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Show details' }).click();
+	await page.getByRole('button', { name: 'Sort: newest first' }).click();
+	await expect(page.locator('.budget')).toBeVisible();
+
+	// A message can be shown raw.
+	await cards.first().hover();
+	await cards.first().getByRole('button', { name: 'Show raw text' }).click();
+	await expect(cards.first().locator('pre.raw')).toContainText('Point **1**');
+	expect(pageErrors).toEqual([]);
+});
+
 test('setup claims an accounts-file name; its token keeps working', async ({ browser, page }) => {
 	await page.goto(setupLink());
 	await page.getByLabel('Username').fill('alice');

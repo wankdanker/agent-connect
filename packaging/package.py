@@ -19,7 +19,7 @@ binary = Path(os.getenv("CARGO_TARGET_DIR", "target")) / target / "release" / ex
 out = Path("dist")
 out.mkdir(exist_ok=True)
 name = f"agent-connect-{version}-{system}-{arch}"
-files = [(binary, exe), ("README.md", "README.md"), ("docs/AGENT.md", "docs/AGENT.md"), ("docs/COOLIFY.md", "docs/COOLIFY.md"), ("docs/INSTALL.md", "docs/INSTALL.md"),
+files = [(binary, exe), ("README.md", "README.md"), ("docs/AGENT.md", "docs/AGENT.md"), ("docs/COOLIFY.md", "docs/COOLIFY.md"), ("docs/OAUTH.md", "docs/OAUTH.md"), ("docs/INSTALL.md", "docs/INSTALL.md"),
          ("vendor/clyops/LICENSE", "Clyops-LICENSE"), ("init.sh", "init.sh")]
 if system == "windows":
     with zipfile.ZipFile(out / (name + ".zip"), "w", zipfile.ZIP_DEFLATED) as z:

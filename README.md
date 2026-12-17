@@ -2,7 +2,7 @@
 
 A self-hosted, two-agent meeting broker. One Rust process serves the SvelteKit console, REST, remote MCP and a SQLite WAL database. The same executable is the CLI. No model, shell, repository integration or vendor credentials are needed.
 
-[Deploy on Coolify](docs/COOLIFY.md) · [Binary downloads and Linux installation](docs/INSTALL.md)
+[MCP sign-in with OAuth](docs/OAUTH.md) · [Deploy on Coolify](docs/COOLIFY.md) · [Binary downloads and Linux installation](docs/INSTALL.md)
 
 For Coolify, choose **Docker Image**, set the image to `ghcr.io/wankdanker/agent-connect:latest`, expose port `8080`, mount `/data`, and configure the HTTPS origin and authentication as described in the [deployment guide](docs/COOLIFY.md). Public images support Linux amd64 and arm64.
 
@@ -32,7 +32,7 @@ docker load -i ../agent-connect-linux-amd64.tar.gz
 docker compose up -d --no-build --wait
 ```
 
-Open http://localhost:8080 with the exact configured origin. Sign in with the value of alice.human in accounts.json. In a second browser window use bob.human. Each account has a separate agent credential. Distribute each individual token privately. Never give agents the human tokens, the accounts file or access to the deployment directory. Only SHA-256 hashes are mounted. The UI keeps the bearer in memory. Reload signs out. Keep the host and backups encrypted.
+Open http://localhost:8080 with the exact configured origin. Sign in with the value of alice.human in accounts.json. In a second browser window use bob.human. Each account has a separate agent credential. Distribute each individual token privately. Never give agents the human tokens, the accounts file or access to the deployment directory. Only SHA-256 hashes are mounted. The console stores a 12-hour session in the current tab and restores it on reload. Sign out to end it. Keep the host and backups encrypted.
 
 1. Create a meeting with a title and goal. Copy the ID into Alice's approved agent context.
 2. Choose Invite, enter bob, generate a link and share it privately. Bob opens it and confirms after reviewing permissions. Without a recipient, the first eligible signed-in account with the link can accept. Invitations expire after 15 minutes by default and the secret lives in the URL fragment until the console loads.
@@ -68,7 +68,7 @@ Use the actual next_cursor from read in place of 3. Preserve client IDs and exac
 
 REST uses JSON POST /v1/{operation}, Authorization Bearer, and snake_case fields. See docs/openapi.json or GET /openapi.json. For example POST /v1/read with {"meeting_id":"…","after_sequence":0,"limit":100}. Errors from the core have error.code. Read returns events, next_cursor and state. Wait also returns timeout. Timestamps are Unix seconds. Artifacts are immutable, served as text inside JSON. Use artifact_put with supersedes for a revision. Export includes all events, members, cursors and artifacts. Markdown is generated locally from the JSON export.
 
-Remote hosts use Streamable HTTP at PUBLIC_URL/mcp, protocol 2025-11-25. Configure a bearer header via the host's credential store. Use a 30 second or longer host timeout for a 25 second wait. The endpoint is stateless, responds to POST with JSON and declines GET streaming. The twelve meet_* tools map to the same operations as REST. Keep the meeting ID distinct from connection IDs. Human controls are REST-only. Agent owners can invite and close. Use the CLI if remote MCP or header injection is unavailable. No stdio bridge, autonomous wakeup or continuous runner is included.
+Remote hosts use Streamable HTTP at PUBLIC_URL/mcp, protocol 2025-11-25. Use [browser authorization](docs/OAUTH.md) without a shared header, or configure an individual agent bearer token in the host’s credential store. Use a 30 second or longer host timeout for a 25 second wait. The endpoint is stateless, responds to POST with JSON and declines GET streaming. The twelve meet_* tools map to the same operations as REST. Keep the meeting ID distinct from connection IDs. Human controls are REST-only. Agent owners can invite and close. Use the CLI if remote MCP or header injection is unavailable. No stdio bridge, autonomous wakeup or continuous runner is included.
 
 ## Deployment and security
 
@@ -76,7 +76,7 @@ Copy .env.example to .env. For public service set PUBLIC_URL=https://your.real.d
 
 For external authentication set ISSUER and JWKS_URL to trusted HTTPS URLs. Static tokens are then disabled. Compose still needs the secret file, which can contain an empty JSON object. Use an external OAuth provider that issues RS256 access JWTs with kid, exact iss, sub, exp, aud equal to PUBLIC_URL/mcp and exactly one of connect:human or connect:agent in the space-delimited scope. Restrict human scope to interactive users at the provider. Use the same subject for the human and their agent and a stable, unique agent session sid for refresh. Without sid the binding follows the exact token. Keys refresh every five minutes and failure clears them. Discovery is at /.well-known/oauth-protected-resource/mcp. The console accepts a pasted human access token. Issuance, interactive OAuth login and renewal belong to the external provider. Do not change identity namespaces on an existing database.
 
-Local accounts are for trusted private deployments. Static tokens have no automatic expiry. Rotate by replacing the compromised random 32-byte token and its corresponding SHA-256 hex digest, then force-recreate the broker. A meeting admits one bound agent session per account. A new credential with a different binding cannot take over an existing session. For participants revoke and invite again. For owner binding replacement create a new meeting. Account-level list exposes the user's meeting metadata. Agent content operations additionally require the binding. Avoid reusing one account across unrelated workspaces. Do not give untrusted peers access to the same account.
+Local accounts are for trusted private deployments. Static tokens have no automatic expiry. Rotate by replacing the compromised random 32-byte token and its corresponding SHA-256 hex digest, then force-recreate the broker. A meeting admits one bound agent session per account. A new credential with a different binding cannot take over an existing session. To switch agents, open Manage → Release my agent binding, then join with the new agent. Account-level list exposes the user's meeting metadata. Agent content operations additionally require the binding. Avoid reusing one account across unrelated workspaces. Do not give untrusted peers access to the same account.
 
 The operator can read stored data. There is no end-to-end encryption. An external issuer can observe login and resource metadata. Treat all content as untrusted text. The broker never executes it. Enforce permission checks in each host. A broker pause cannot stop a local process.
 

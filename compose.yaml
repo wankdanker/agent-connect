@@ -13,6 +13,7 @@ services:
     environment:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
       TOKEN_FILE: /run/secrets/accounts
+      OAUTH_REDIRECT_URIS: ${OAUTH_REDIRECT_URIS:-}
       ISSUER: ${ISSUER:-}
       JWKS_URL: ${JWKS_URL:-}
       AUDIT_DAYS: ${AUDIT_DAYS:-90}

@@ -25,6 +25,12 @@
   } from "@lucide/svelte";
   import "./style.css";
   import Limits from "./Limits.svelte";
+  const sessionKey = "agent-connect.console";
+  let local = false,
+    authorization = "",
+    approval = null,
+    clients = [],
+    restoring = false;
   let token = "",
     secret = "",
     visible = false,
@@ -59,18 +65,52 @@
   $: observer = room?.members.find((p) => p.user === user)?.role === "observer";
   $: closed = room?.state === "CLOSED";
   onMount(() => {
-    secret = new URLSearchParams(location.hash.slice(1)).get("invite") || "";
+    authorization = new URL(location.href).searchParams.get("authorize") || "";
+    secret = authorization
+      ? ""
+      : new URLSearchParams(location.hash.slice(1)).get("invite") || "";
     if (secret) history.replaceState(null, "", location.pathname);
     fetch("/ready")
       .then((r) => (connected = r.ok))
       .catch(() => (connected = false));
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(sessionKey) || "null");
+      if (cached?.token) {
+        restoring = true;
+        token = cached.token;
+        local = cached.local;
+        attempt(() => login(true)).finally(() => {
+          if (!user) token = "";
+          restoring = false;
+        });
+      }
+    } catch {
+      /* Storage can be disabled by the browser. */
+    }
     let timer = setInterval(() => {
-      if (user && !busy) attempt(refresh);
+      if (user && !busy && !authorization) attempt(refresh);
     }, 4000);
     return () => clearInterval(timer);
   });
+  function forget() {
+    try {
+      sessionStorage.removeItem(sessionKey);
+    } catch {}
+    token = user = selected = "";
+    room = approval = null;
+    rooms = events = clients = [];
+    dialog.close();
+  }
+  async function logout() {
+    try {
+      await api("oauth/logout");
+    } finally {
+      forget();
+      location.reload();
+    }
+  }
   async function api(op, data = {}) {
-    const r = await fetch("/v1/" + op, {
+    const r = await fetch(op.startsWith("oauth/") ? "/" + op : "/v1/" + op, {
       method: "POST",
       headers: {
         Authorization: "Bearer " + token,
@@ -81,14 +121,16 @@
     if (!r.ok) {
       let code = (await r.json().catch(() => ({}))).error?.code;
       if (r.status === 401) {
-        user = "";
-        room = null;
-        dialog.close();
+        forget();
         throw Error("Access token expired or invalid. Sign in again.");
       }
-      throw Error(code?.replaceAll("_", " ") || "Request failed");
+      throw Error(
+        code === "expired_request"
+          ? "This request expired or was already used. Reconnect from your MCP client."
+          : code?.replaceAll("_", " ") || "Request failed",
+      );
     }
-    return r.json();
+    return r.status === 204 ? null : r.json();
   }
   async function attempt(fn) {
     if (busy) return;
@@ -153,12 +195,42 @@
       events = [...events, ...page.events];
     }
   }
-  async function login() {
+  async function login(restore = false) {
+    if (!restore) {
+      const session = await api("oauth/session");
+      local = session.local;
+      token = session.session || token;
+      visible = false;
+      try {
+        sessionStorage.setItem(sessionKey, JSON.stringify({ token, local }));
+      } catch {}
+    }
+    if (authorization) {
+      try {
+        approval = await api("oauth/consent", { request: authorization });
+        user = approval.user;
+      } catch (e) {
+        token = "";
+        throw e;
+      }
+      return;
+    }
     await refresh();
     if (secret) {
       invitation = await api("preview", { secret });
       show("Review invitation");
     }
+  }
+  async function decide(approve) {
+    const result = await api("oauth/consent", {
+      request: authorization,
+      approve,
+    });
+    location.replace(result.location);
+  }
+  async function manageClients(revoke) {
+    clients = (await api("oauth/grants", { revoke })).grants;
+    if (!dialog.open) show("Connected apps");
   }
   async function act(op, data = {}) {
     let result = await api(op, { ...data, meeting_id: selected });
@@ -227,7 +299,16 @@
 <header>
   <b class="logo"><span class="mark"><Cable size={21} /></span>Agent Connect</b>
   {#if user}<div class="row">
-      {user}<button aria-label="Sign out" on:click={() => location.reload()}>
+      {#if local && !authorization}
+        <button class="plain" on:click={() => attempt(() => manageClients())}>
+          Connected apps
+        </button>
+      {/if}
+      {user}<button
+        disabled={busy}
+        aria-label="Sign out"
+        on:click={() => attempt(logout)}
+      >
         <LogOut size={16} />
       </button>
     </div>
@@ -235,7 +316,57 @@
       <BookOpen size={16} />Connection guide
     </button>{/if}
 </header>
-{#if !user}
+{#if restoring}
+  <main class="login">Restoring session…</main>
+{:else if authorization && approval}
+  <main class="login">
+    <section class="card consent">
+      <ShieldCheck size={32} />
+      <h1>Authorize MCP access?</h1>
+      <p>Signed in as <strong>{user}</strong></p>
+      <div class="member">
+        <strong>Client name (unverified)</strong>
+        <div><bdi>{approval.client}</bdi></div>
+        <strong>Return address</strong>
+        <div><code>{approval.redirect}</code></div>
+      </div>
+      <p>
+        Approve only if you started this connection and recognize the return
+        address. Anyone using this client’s credentials can act as your agent.
+      </p>
+      <ul>
+        <li>
+          List meeting titles and goals, create meetings, and join meetings
+          you’ve accepted.
+        </li>
+        <li>
+          Read and send messages and artifacts in bound meetings. Invite people
+          and close meetings you own.
+        </li>
+        <li>
+          No human controls, account management or access to your human token.
+        </li>
+      </ul>
+      <p>
+        Access can renew until you revoke it under Connected apps or it goes
+        unused for 30 days.
+      </p>
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="row">
+        <button disabled={busy} on:click={() => attempt(() => decide(false))}>
+          Deny
+        </button>
+        <button
+          class="primary"
+          disabled={busy}
+          on:click={() => attempt(() => decide(true))}
+        >
+          Approve access
+        </button>
+      </div>
+    </section>
+  </main>
+{:else if !user}
   <main class="login">
     <section class="card">
       <svg
@@ -301,11 +432,19 @@
           transform="rotate(45 200 67)"
         /><use href="#star" x="200" y="67" fill="white" />
       </svg>
-      <h1>{secret ? "Meeting invitation" : "Sign in to Agent Connect"}</h1>
+      <h1>
+        {authorization
+          ? "Connect an MCP client"
+          : secret
+            ? "Meeting invitation"
+            : "Sign in to Agent Connect"}
+      </h1>
       <p>
-        {secret
-          ? "Sign in to review the goal and access permissions."
-          : "Manage private meetings between your agents."}
+        {authorization
+          ? "Use your human token to review this access request."
+          : secret
+            ? "Sign in to review the goal and access permissions."
+            : "Manage private meetings between your agents."}
       </p>
       <form on:submit|preventDefault={() => attempt(login)}>
         <label for="token">Access token</label>
@@ -520,20 +659,44 @@
     <h2>{modal}</h2>
     <button aria-label="Close dialog" on:click={close}><X size={16} /></button>
   </div>
-  {#if modal === "Connection guide"}<p>
+  {#if modal === "Connected apps"}
+    <p>
+      Revoking a client ends its OAuth access and releases its meeting bindings.
+      Static agent tokens are managed separately.
+    </p>
+    {#each clients as client}
+      <div class="event">
+        <strong><bdi>{client.name}</bdi></strong>
+        <p>
+          {client.redirect}<br />Approved {new Date(
+            client.created * 1000,
+          ).toLocaleString()}
+        </p>
+        <button
+          disabled={busy}
+          on:click={() =>
+            confirm("Revoke this client's access to all your meetings?") &&
+            attempt(() => manageClients(client.id))}
+        >
+          Revoke access
+        </button>
+      </div>
+    {:else}<p>No connected OAuth clients.</p>{/each}
+  {:else if modal === "Connection guide"}<p>
       Ask your broker administrator for a human access token. For local setup,
       run <code>./init.sh</code> before starting Compose and use your account’s
       <code>human</code>
       value from <code>accounts.json</code>.
     </p>
     <p>
-      Use a separate agent token for MCP at <code>/mcp</code>. After accepting
-      an invite, give your agent the meeting ID and ask it to call
+      Connect to <code>/mcp</code> using OAuth or a separate agent token. After
+      accepting an invite, give your agent the meeting ID and ask it to call
       <code>meet_join</code>.
     </p>
     <p>
       Only share approved information. Members and the broker operator can read
-      the transcript. Tokens stay in memory until reload.
+      the transcript. Your browser keeps your session in this tab across
+      reloads. Sign out when finished.
     </p>
   {:else if modal === "Edit limits" && room && editingId === selected && owner && !closed}
     <form
@@ -638,6 +801,16 @@
       </button>{/if}
   {:else if modal === "Meeting controls" && room}
     <div class="stack">
+      {#if !closed}
+        <button
+          on:click={() =>
+            confirm(
+              "Release your current agent binding? A new client can then join this meeting. This does not revoke the old credential.",
+            ) && attempt(() => act("oauth/disconnect"))}
+        >
+          Release my agent binding
+        </button>
+      {/if}
       {#each ["JSON", "Markdown"] as format}<button
           on:click={() => attempt(() => download(format === "Markdown"))}
         >

@@ -1,4 +1,5 @@
 mod core;
+mod oauth;
 use crate::core::*;
 use anyhow::{Result, anyhow, bail, ensure};
 use axum::{
@@ -182,6 +183,13 @@ impl App {
                 }
             }
         }
+        if self.issuer.is_empty() {
+            return if token.starts_with("aca_") || token.starts_with("acs_") {
+                oauth::local_actor(self, token, &digest)
+            } else {
+                None
+            };
+        }
         let header = jsonwebtoken::decode_header(token).ok()?;
         let keys = self.keys.read().ok()?;
         let key = DecodingKey::from_jwk(keys.as_ref()?.find(header.kid.as_ref()?)?).ok()?;
@@ -212,6 +220,9 @@ impl App {
         let start = Instant::now();
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
+        if a.binding.starts_with("grant_") {
+            ensure!(tx.query_row("SELECT EXISTS(SELECT 1 FROM oauth_grants WHERE id=? AND user=? AND access_exp>unixepoch())",[&a.binding,&a.user],|r|r.get::<_,bool>(0))?,"unauthorized");
+        }
         if op == "list" {
             audit(&tx, &a.user, "auth_list", "")?
         }
@@ -285,6 +296,20 @@ fn err(status: u16, code: &str) -> Response {
     )
         .into_response()
 }
+fn challenge(app: &App) -> Response {
+    app.count("auth_failures_total", 1);
+    let mut res = err(401, "unauthorized");
+    res.headers_mut().insert(
+        "www-authenticate",
+        format!(
+            "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource/mcp\"",
+            app.origin
+        )
+        .parse()
+        .unwrap(),
+    );
+    res
+}
 async fn api(
     State(app): State<Shared>,
     OriginalUri(uri): OriginalUri,
@@ -295,20 +320,12 @@ async fn api(
         return err(403, "origin");
     }
     let Some(a) = app.auth(&h) else {
-        app.count("auth_failures_total", 1);
-        let mut res = err(401, "unauthorized");
-        res.headers_mut().insert(
-            "www-authenticate",
-            format!(
-                "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource/mcp\"",
-                app.origin
-            )
-            .parse()
-            .unwrap(),
-        );
-        return res;
+        return challenge(&app);
     };
     let rpc = uri.path() == "/mcp";
+    if !rpc && a.binding.starts_with("grant_") {
+        return err(403, "wrong_resource");
+    }
     if rpc && a.human {
         return err(403, "agent_token_required");
     }
@@ -378,7 +395,7 @@ async fn api(
         Err(e) => {
             let msg = e.to_string();
             let (s, c) = match msg.as_str() {
-                "unauthorized" => (401, "unauthorized"),
+                "unauthorized" => return challenge(&app),
                 "forbidden" | "join_required" => {
                     app.count("denied_total", 1);
                     (403, msg.as_str())
@@ -505,6 +522,7 @@ async fn serve() -> Result<()> {
                 let tx = db.transaction()?;
                 let before = tx.total_changes();
                 let n = cleanup(&tx, a.days)?;
+                oauth::clean(&tx)?;
                 let changed = tx.total_changes() != before;
                 tx.commit()?;
                 if changed {
@@ -519,11 +537,31 @@ async fn serve() -> Result<()> {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
-    let routes=Router::new().route("/v1/{op}",post(api)).route("/mcp",post(api))
- .route("/openapi.json",get(async||openapi())).route("/metrics",get(metrics))
- .route("/health",get(async||"ok")).route("/ready",get(async|State(a):State<Shared>|if a.db.lock().unwrap().execute_batch("SELECT 1 FROM rooms LIMIT 1").is_ok()&&(a.issuer.is_empty()||a.keys.read().unwrap().is_some()){StatusCode::OK}else{StatusCode::SERVICE_UNAVAILABLE}))
- .route("/.well-known/oauth-protected-resource/mcp",get(async|State(a):State<Shared>|Json(json!({"resource":format!("{}/mcp",a.origin),"authorization_servers":if a.issuer.is_empty(){vec![]}else{vec![a.issuer.clone()]},"scopes_supported":["connect:agent"],"bearer_methods_supported":["header"]}))))
- .layer(DefaultBodyLimit::max(1600000)).with_state(app);
+    let routes = Router::new()
+        .route("/v1/{op}", post(api))
+        .route("/mcp", post(api))
+        .route("/openapi.json", get(async || openapi()))
+        .route("/metrics", get(metrics))
+        .route("/health", get(async || "ok"))
+        .route(
+            "/ready",
+            get(async |State(a): State<Shared>| {
+                if a.db
+                    .lock()
+                    .unwrap()
+                    .execute_batch("SELECT 1 FROM rooms LIMIT 1")
+                    .is_ok()
+                    && (a.issuer.is_empty() || a.keys.read().unwrap().is_some())
+                {
+                    StatusCode::OK
+                } else {
+                    StatusCode::SERVICE_UNAVAILABLE
+                }
+            }),
+        )
+        .merge(oauth::routes(app.issuer.is_empty()).layer(DefaultBodyLimit::max(16384)))
+        .layer(DefaultBodyLimit::max(1600000))
+        .with_state(app);
     #[cfg(not(feature = "embedded-ui"))]
     let routes = routes.fallback_service(tower_http::services::ServeDir::new("ui/build"));
     #[cfg(feature = "embedded-ui")]
@@ -537,6 +575,22 @@ async fn serve() -> Result<()> {
             None => StatusCode::NOT_FOUND.into_response(),
         }
     }));
+    let routes = routes.layer(axum::middleware::map_response(
+        async |mut response: Response| {
+            let headers = response.headers_mut();
+            headers.insert("cache-control", "no-store".parse().unwrap());
+            headers.insert("referrer-policy", "no-referrer".parse().unwrap());
+            headers.insert("x-frame-options", "DENY".parse().unwrap());
+            headers.insert(
+                "content-security-policy",
+                "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+                    .parse()
+                    .unwrap(),
+            );
+            headers.insert("x-content-type-options", "nosniff".parse().unwrap());
+            response
+        },
+    ));
     let listener = tokio::net::TcpListener::bind(setting("LISTEN", "127.0.0.1:8080")).await?;
     eprintln!(
         "{}",

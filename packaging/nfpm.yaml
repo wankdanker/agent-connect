@@ -51,6 +51,10 @@ contents:
     dst: /usr/share/doc/agent-connect/docs/INSTALL.md
     file_info:
       mode: 0644
+  - src: docs/OAUTH.md
+    dst: /usr/share/doc/agent-connect/docs/OAUTH.md
+    file_info:
+      mode: 0644
   - src: docs/COOLIFY.md
     dst: /usr/share/doc/agent-connect/docs/COOLIFY.md
     file_info:

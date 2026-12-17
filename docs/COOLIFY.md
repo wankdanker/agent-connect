@@ -23,3 +23,7 @@ If the page loads but a POST fails with origin errors, compare the browser origi
 ## Health check troubleshooting
 
 If Coolify logs `curl: not found` and `wget: not found`, pull the latest image and redeploy. Older containers lack the HTTP probe utility. Keep HTTP GET on port 8080 at `/ready`. The equivalent command for a custom health check is `agent-connect health`.
+
+## MCP sign-in
+
+With local accounts, [browser authorization](OAUTH.md) is enabled automatically after redeployment. Keep PUBLIC_URL and the persistent volume unchanged. Configure the MCP host with just the HTTPS /mcp URL and per-user OAuth. If your host uses another trusted HTTPS callback, add its exact URL to the runtime variable OAUTH_REDIRECT_URIS. Existing bearer credentials continue working.

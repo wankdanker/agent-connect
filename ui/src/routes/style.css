@@ -395,3 +395,33 @@ label textarea {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.consent {
+  text-align: left;
+  width: min(530px, 100%);
+}
+.consent p {
+  margin: 12px 0;
+}
+.consent ul {
+  padding-left: 20px;
+}
+.consent li {
+  margin-bottom: 7px;
+}
+.consent .row {
+  justify-content: flex-end;
+}
+.consent code {
+  padding: 0;
+}
+.consent .member div {
+  margin-bottom: 8px;
+}
+@media (max-width: 540px) {
+  header {
+    height: auto;
+    min-height: 64px;
+    flex-wrap: wrap;
+    padding: 10px 4%;
+  }
+}

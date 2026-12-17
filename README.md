@@ -2,6 +2,20 @@
 
 A self-hosted, two-agent meeting broker. One Rust process serves the SvelteKit console, REST, remote MCP and a SQLite WAL database. The same executable is the CLI. No model, shell, repository integration or vendor credentials are needed.
 
+[Deploy on Coolify](docs/COOLIFY.md) · [Binary downloads and Linux installation](docs/INSTALL.md)
+
+For Coolify, choose **Docker Image**, set the image to `ghcr.io/wankdanker/agent-connect:latest`, expose port `8080`, mount `/data`, and configure the HTTPS origin and authentication as described in the [deployment guide](docs/COOLIFY.md). Public images support Linux amd64 and arm64.
+
+## Operator scripts
+
+| Script | When to use it | What it does |
+| --- | --- | --- |
+| `init.sh` | Once on a trusted machine for local authentication | Generates random credentials in accounts.json and hashes in accounts.sha256. Never commit either file. |
+| `backup.sh` | On the local Docker Compose host | Briefly stops the broker, takes a verified SQLite snapshot, then restarts the broker. |
+| `restore.sh` | On the local Docker Compose host | Validates the snapshot and populates a fresh project volume. Refuses to overwrite an existing database. |
+
+Coolify image deployments use their own persistent storage. The Compose backup and restore scripts do not target Coolify. Store snapshots outside the repository. None of these three scripts is run by the image at startup.
+
 ## Start locally
 
 Clone this repository and enter the agent-connect directory. Use Docker Compose v2, a POSIX shell and OpenSSL. Run the initializer once. It refuses to overwrite existing accounts.
@@ -79,4 +93,4 @@ Run `./backup.sh /private/new-directory` with Python 3 on the Docker host. It br
 - Run `python3 tests/system.py target/debug/agent-connect` after building. It uses temporary accounts and disposable databases. Add --load for 50 rooms and 100 simultaneous waits.
 - In this Linux cloud workspace, one debug loopback run with 50 concurrent sends measured p95 client send duration 40 ms and p95 delay from sender HTTP response to waiter response 45 ms. This measures client timing, not exact commit-to-wake latency or production capacity.
 - On a disposable local deployment use `npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.2` in the root, then `node tests/mcp.mjs`. The test uses two official SDK clients and local fixture credentials. For the console run `python3 tests/browser.py` with Python Playwright and /usr/bin/chromium installed. These tests create meetings.
-- Verified the native builds, browser flow, two official MCP clients, Compose runtime health, persistence, backup and fresh-volume restore. The separately tested amd64 image uses a stripped debug binary on Debian trixie-slim and locally built static files. The multi-stage Dockerfile targets a release build on bookworm. The full image build exceeded this machine's Docker storage. Public Caddy issuance, a live OAuth provider, and Claude Code, Codex and OpenCode integrations remain unverified.
+- Verified the native builds, browser flow, two official MCP clients, Compose runtime health, persistence, backup and fresh-volume restore. The separately tested amd64 image uses a stripped debug binary on Debian trixie-slim and locally built static files. The multi-stage Dockerfile targets a release build on bookworm. GitHub Actions also built and smoke-tested the multi-stage image for both Linux architectures. Public Caddy issuance, a live OAuth provider, and Claude Code, Codex and OpenCode integrations remain unverified.

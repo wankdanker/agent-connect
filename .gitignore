@@ -8,3 +8,4 @@ ui/.svelte-kit/
 ui/build/
 accounts.sha256
 dist/
+*.sqlite*

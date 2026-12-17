@@ -36,6 +36,7 @@ linux:
     - rustup target add "$TARGET"
   script:
     - cargo zigbuild --release --locked --features embedded-ui --target "$TARGET.2.28"
+    - python3 tests/init.py
     - python3 packaging/package.py "$TARGET"
     - dpkg-deb --info dist/*.deb
     - rpm -qp --info dist/*.rpm
@@ -67,6 +68,7 @@ macos:
     - codesign --force --sign - "target/$TARGET/release/agent-connect"
     - codesign --verify "target/$TARGET/release/agent-connect"
     - if [ "$TARGET" = aarch64-apple-darwin ]; then python3 tests/embedded.py "target/$TARGET/release/agent-connect"; fi
+    - python3 tests/init.py
     - python3 packaging/package.py "$TARGET"
 
 windows:
@@ -79,6 +81,7 @@ windows:
     - rustup target add "$TARGET"
   script:
     - cargo build --locked --release --features embedded-ui --target "$TARGET"
+    - python3 tests/init.py
     - python3 packaging/package.py "$TARGET"
 
 downloads:

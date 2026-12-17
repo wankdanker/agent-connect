@@ -19,3 +19,13 @@ CREATE TABLE IF NOT EXISTS oauth_grants(id TEXT PRIMARY KEY, client TEXT REFEREN
 CREATE INDEX IF NOT EXISTS oauth_by_user ON oauth_grants(user);
 CREATE TABLE IF NOT EXISTS oauth_spent(hash TEXT PRIMARY KEY, grant_id TEXT REFERENCES oauth_grants ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS console_sessions(hash TEXT PRIMARY KEY, user TEXT NOT NULL, identity_hash TEXT NOT NULL, expires INTEGER NOT NULL);
+
+-- Database accounts. A name may also appear in the static accounts file: the row then adds a
+-- password, admin rights or tokens, and disabled=1 blocks the file credentials too. The stamp
+-- is the identity behind password sessions; replacing it signs them out.
+CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, password TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, stamp TEXT NOT NULL, created INTEGER NOT NULL);
+-- Static human and agent tokens, stored as the SHA-256 hex of their value like the accounts file.
+CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users ON DELETE CASCADE, name TEXT NOT NULL, kind TEXT NOT NULL, hash TEXT UNIQUE NOT NULL, created INTEGER NOT NULL, created_by TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS tokens_by_user ON tokens(user);
+-- One-use set-password links issued by admins.
+CREATE TABLE IF NOT EXISTS activations(hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users ON DELETE CASCADE, expires INTEGER NOT NULL);

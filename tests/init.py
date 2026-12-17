@@ -5,7 +5,7 @@ import json
 import subprocess
 import tempfile
 
-script = Path(__file__).resolve().parents[1] / "init.sh"
+script = Path(__file__).resolve().parents[1] / "scripts" / "init.sh"
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     subprocess.run([script], cwd=root, check=True)

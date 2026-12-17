@@ -27,11 +27,11 @@ contents:
     dst: /usr/bin/agent-connect
     file_info:
       mode: 0755
-  - src: packaging/agent-connect.service
+  - src: deploy/packaging/agent-connect.service
     dst: /usr/lib/systemd/system/agent-connect.service
     file_info:
       mode: 0644
-  - src: init.sh
+  - src: scripts/init.sh
     dst: /usr/share/agent-connect/init.sh
     file_info:
       mode: 0755
@@ -43,12 +43,16 @@ contents:
     dst: /usr/share/doc/agent-connect/docs/AGENT.md
     file_info:
       mode: 0644
-  - src: vendor/clyops/LICENSE
+  - src: deploy/packaging/licenses/clyops-LICENSE
     dst: /usr/share/doc/agent-connect/Clyops-LICENSE
     file_info:
       mode: 0644
   - src: docs/INSTALL.md
     dst: /usr/share/doc/agent-connect/docs/INSTALL.md
+    file_info:
+      mode: 0644
+  - src: docs/ACCOUNTS.md
+    dst: /usr/share/doc/agent-connect/docs/ACCOUNTS.md
     file_info:
       mode: 0644
   - src: docs/OAUTH.md

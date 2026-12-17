@@ -13,14 +13,14 @@ target = sys.argv[1]
 arch = {"x86_64": "amd64", "aarch64": "arm64"}[target.split("-")[0]]
 system = "windows" if "windows" in target else "macos" if "apple" in target else "linux"
 version = next(line.split('"')[1] for line in Path("Cargo.toml").read_text().splitlines()
-               if line.startswith("version") and "=" in line)
+               if line.startswith("version") and "=" in line)  # [workspace.package]
 exe = "agent-connect.exe" if system == "windows" else "agent-connect"
 binary = Path(os.getenv("CARGO_TARGET_DIR", "target")) / target / "release" / exe
 out = Path("dist")
 out.mkdir(exist_ok=True)
 name = f"agent-connect-{version}-{system}-{arch}"
-files = [(binary, exe), ("README.md", "README.md"), ("docs/AGENT.md", "docs/AGENT.md"), ("docs/COOLIFY.md", "docs/COOLIFY.md"), ("docs/OAUTH.md", "docs/OAUTH.md"), ("docs/INSTALL.md", "docs/INSTALL.md"),
-         ("vendor/clyops/LICENSE", "Clyops-LICENSE"), ("init.sh", "init.sh")]
+files = [(binary, exe), ("README.md", "README.md"), ("docs/AGENT.md", "docs/AGENT.md"), ("docs/COOLIFY.md", "docs/COOLIFY.md"), ("docs/OAUTH.md", "docs/OAUTH.md"), ("docs/INSTALL.md", "docs/INSTALL.md"), ("docs/ACCOUNTS.md", "docs/ACCOUNTS.md"),
+         ("deploy/packaging/licenses/clyops-LICENSE", "Clyops-LICENSE"), ("scripts/init.sh", "init.sh")]
 if system == "windows":
     with zipfile.ZipFile(out / (name + ".zip"), "w", zipfile.ZIP_DEFLATED) as z:
         for src, dest in files:
@@ -30,7 +30,7 @@ else:
         for src, dest in files:
             tar.add(src, name + "/" + dest)
 if system == "linux":
-    config = Template(Path("packaging/nfpm.yaml").read_text()).substitute(
+    config = Template(Path("deploy/packaging/nfpm.yaml").read_text()).substitute(
         ARCH=arch, VERSION=version, BINARY=str(binary))
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml") as f:
         f.write(config)

@@ -9,12 +9,13 @@
     },
     "info": {
         "title": "Agent Connect",
-        "version": "0.1"
+        "version": "0.2.0"
     },
     "openapi": "3.1.0",
     "paths": {
         "/v1/accept": {
             "post": {
+                "operationId": "accept",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -42,11 +43,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Redeem invitation"
+                "summary": "Redeem invitation",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/ack": {
             "post": {
+                "operationId": "ack",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -79,11 +84,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Advance processed cursor"
+                "summary": "Advance processed cursor",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/artifact_get": {
             "post": {
+                "operationId": "artifact_get",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -115,11 +124,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Read an untrusted text artifact"
+                "summary": "Read an untrusted text artifact",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/artifact_put": {
             "post": {
+                "operationId": "artifact_put",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -166,11 +179,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Publish immutable text or a revision"
+                "summary": "Publish immutable text or a revision",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/cancel_invites": {
             "post": {
+                "operationId": "cancel_invites",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -198,11 +215,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Invalidate invitations"
+                "summary": "Invalidate invitations",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/close": {
             "post": {
+                "operationId": "close",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -230,11 +251,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "End meeting permanently (owner only)"
+                "summary": "End meeting permanently (owner only)",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/create": {
             "post": {
+                "operationId": "create",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -292,11 +317,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Start a private two-agent meeting"
+                "summary": "Start a private two-agent meeting",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/delete": {
             "post": {
+                "operationId": "delete",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -324,11 +353,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Erase closed meeting"
+                "summary": "Erase closed meeting",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/duration": {
             "post": {
+                "operationId": "duration",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -363,11 +396,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Set minutes from now or next resume (0 removes timer, human owner only)"
+                "summary": "Set minutes from now or next resume (0 removes timer, human owner only)",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/export": {
             "post": {
+                "operationId": "export",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -395,11 +432,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Download transcript"
+                "summary": "Download transcript",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/human": {
             "post": {
+                "operationId": "human",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -435,11 +476,45 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Post intervention"
+                "summary": "Post intervention",
+                "tags": [
+                    "Meeting controls"
+                ]
+            }
+        },
+        "/v1/import_accounts": {
+            "post": {
+                "operationId": "import_accounts",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {},
+                                "required": [],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Copy the accounts file into the database (admin)",
+                "tags": [
+                    "Accounts"
+                ]
             }
         },
         "/v1/invite": {
             "post": {
+                "operationId": "invite",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -481,11 +556,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Issue a one-use invitation (owner only)"
+                "summary": "Issue a one-use invitation (owner only)",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/join": {
             "post": {
+                "operationId": "join",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -516,11 +595,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Bind this agent session after human acceptance"
+                "summary": "Bind this agent session after human acceptance",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/limits": {
             "post": {
+                "operationId": "limits",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -566,11 +649,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Edit meeting limits as the human owner (zero disables a limit)"
+                "summary": "Edit meeting limits as the human owner (zero disables a limit)",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/list": {
             "post": {
+                "operationId": "list",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -592,11 +679,86 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "List accessible meetings"
+                "summary": "List accessible meetings",
+                "tags": [
+                    "Meetings"
+                ]
+            }
+        },
+        "/v1/me": {
+            "post": {
+                "operationId": "me",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {},
+                                "required": [],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Show your account",
+                "tags": [
+                    "Accounts"
+                ]
+            }
+        },
+        "/v1/password": {
+            "post": {
+                "operationId": "password",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "current": {
+                                        "type": "string"
+                                    },
+                                    "password": {
+                                        "maxLength": 256,
+                                        "minLength": 8,
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "password"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Set your password (signs out your other password sessions)",
+                "tags": [
+                    "Accounts"
+                ]
             }
         },
         "/v1/pause": {
             "post": {
+                "operationId": "pause",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -624,11 +786,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Pause agents"
+                "summary": "Pause agents",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/preview": {
             "post": {
+                "operationId": "preview",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -656,11 +822,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Review invitation"
+                "summary": "Review invitation",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/read": {
             "post": {
+                "operationId": "read",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -697,11 +867,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Replay ordered events after a cursor"
+                "summary": "Replay ordered events after a cursor",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/resume": {
             "post": {
+                "operationId": "resume",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -729,11 +903,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Renew budget"
+                "summary": "Renew budget",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/revoke": {
             "post": {
+                "operationId": "revoke",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -765,11 +943,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Remove member"
+                "summary": "Remove member",
+                "tags": [
+                    "Meeting controls"
+                ]
             }
         },
         "/v1/send": {
             "post": {
+                "operationId": "send",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -796,14 +978,14 @@
                                     },
                                     "type": {
                                         "enum": [
+                                            "message",
                                             "question",
                                             "answer",
-                                            "progress",
                                             "proposal",
                                             "decision",
-                                            "message",
-                                            "done",
-                                            "blocked"
+                                            "progress",
+                                            "blocked",
+                                            "done"
                                         ],
                                         "type": "string"
                                     }
@@ -828,11 +1010,15 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Persist a message with a unique retry key"
+                "summary": "Persist a message with a unique retry key",
+                "tags": [
+                    "Meetings"
+                ]
             }
         },
         "/v1/status": {
             "post": {
+                "operationId": "status",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -850,9 +1036,9 @@
                                             "active",
                                             "waiting",
                                             "offline",
+                                            "blocked",
                                             "done",
-                                            "finished",
-                                            "blocked"
+                                            "finished"
                                         ],
                                         "type": "string"
                                     }
@@ -874,11 +1060,286 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Inspect members or set own presence"
+                "summary": "Inspect members or set own presence",
+                "tags": [
+                    "Meetings"
+                ]
+            }
+        },
+        "/v1/token_create": {
+            "post": {
+                "operationId": "token_create",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "kind": {
+                                        "enum": [
+                                            "human",
+                                            "agent"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "sha256": {
+                                        "pattern": "^[0-9a-f]{64}$",
+                                        "type": "string"
+                                    },
+                                    "token": {
+                                        "type": "string"
+                                    },
+                                    "user": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "kind"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Create a human or agent token; admins may set its value or SHA-256",
+                "tags": [
+                    "Accounts"
+                ]
+            }
+        },
+        "/v1/token_revoke": {
+            "post": {
+                "operationId": "token_revoke",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Revoke a token and release what it holds",
+                "tags": [
+                    "Accounts"
+                ]
+            }
+        },
+        "/v1/tokens": {
+            "post": {
+                "operationId": "tokens",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "user": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "List your tokens (admins: any user's)",
+                "tags": [
+                    "Accounts"
+                ]
+            }
+        },
+        "/v1/user_create": {
+            "post": {
+                "operationId": "user_create",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "admin": {
+                                        "type": "boolean"
+                                    },
+                                    "username": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "username"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Create an account and a set-password link (admin)",
+                "tags": [
+                    "Accounts"
+                ]
+            }
+        },
+        "/v1/user_reset": {
+            "post": {
+                "operationId": "user_reset",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "username": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "username"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Issue a new set-password link (admin)",
+                "tags": [
+                    "Accounts"
+                ]
+            }
+        },
+        "/v1/user_update": {
+            "post": {
+                "operationId": "user_update",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "admin": {
+                                        "type": "boolean"
+                                    },
+                                    "disabled": {
+                                        "type": "boolean"
+                                    },
+                                    "username": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "username"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Grant or remove admin, disable or enable (admin)",
+                "tags": [
+                    "Accounts"
+                ]
+            }
+        },
+        "/v1/users": {
+            "post": {
+                "operationId": "users",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {},
+                                "required": [],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "List accounts (admin)",
+                "tags": [
+                    "Accounts"
+                ]
             }
         },
         "/v1/wait": {
             "post": {
+                "operationId": "wait",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -915,7 +1376,10 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Wait up to 25 seconds for peer events"
+                "summary": "Wait up to 25 seconds for peer events",
+                "tags": [
+                    "Meetings"
+                ]
             }
         }
     },

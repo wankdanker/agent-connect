@@ -1,0 +1,31 @@
+[package]
+name = "agent-connect"
+description = "Self-hosted two-agent meeting broker: REST, remote MCP, web console and CLI in one binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish.workspace = true
+readme = "../../README.md"
+
+[[bin]]
+name = "agent-connect"
+path = "src/main.rs"
+
+[dependencies]
+agent-connect-core.workspace = true
+clyops.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+jsonwebtoken.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true

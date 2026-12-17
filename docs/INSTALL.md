@@ -20,16 +20,16 @@ The packages install the executable, docs, bootstrap script and a systemd unit. 
 
 ```sh
 sudo install -d -m 755 /etc/agent-connect
-sudo sh -c 'cd /etc/agent-connect && /usr/share/agent-connect/init.sh'
+sudo sh -c 'cd /etc/agent-connect && /usr/share/agent-connect/init.sh'   # optional: accounts file
 sudo systemctl daemon-reload
 sudo systemctl enable --now agent-connect
 curl --fail http://localhost:8080/ready
 ```
 
-Keep /etc/agent-connect/accounts.json root-only. Distribute tokens separately. Use /etc/agent-connect/broker.env for overrides such as PUBLIC_URL. State lives under /var/lib/agent-connect. Stop and disable the service before uninstalling. Retain the database and credentials until you are sure they are no longer needed.
+Without init.sh, create the first administrator from the setup link in `journalctl -u agent-connect` (see [ACCOUNTS.md](ACCOUNTS.md)). Keep /etc/agent-connect/accounts.json root-only. Distribute tokens separately. Use /etc/agent-connect/broker.env for overrides such as PUBLIC_URL. State lives under /var/lib/agent-connect. Stop and disable the service before uninstalling. Retain the database and credentials until you are sure they are no longer needed.
 
 ## Portable archives
 
-Extract the archive and run `./agent-connect --help`. To host locally, run `./init.sh` from a private writable directory containing the script, then `./agent-connect serve`. On Windows use `agent-connect.exe` and set TOKEN_FILE to the generated accounts.sha256 file. For CLI-only use, set CONNECT_TOKEN and CONNECT_URL. No UI directory or Node runtime is needed.
+Extract the archive and run `./agent-connect --help`. To host locally, run `./agent-connect serve` and open the setup link it logs, or run `./init.sh` first for an accounts file. On Windows use `agent-connect.exe` and set TOKEN_FILE to the generated accounts.sha256 file. For CLI-only use, set CONNECT_TOKEN and CONNECT_URL. No UI directory or Node runtime is needed.
 
-To build the same executable locally, run `npm ci && npm run build` in ui/, then `cargo build --locked --release --features embedded-ui` in the repository root. Build only from a clean, trusted ui/build directory. The default Cargo build still serves ui/build from disk.
+To build the same executable locally, run `npm ci && npm run build` in ui/, then `cargo build --locked --release -p agent-connect` in the repository root. The build embeds ui/build when it exists; set `AGENT_CONNECT_REQUIRE_UI=1` to fail instead of building without the console. Build only from a clean, trusted ui/build directory.

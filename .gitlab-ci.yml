@@ -14,6 +14,8 @@ console:
 .binary:
   stage: build
   needs: [console]
+  variables:
+    AGENT_CONNECT_REQUIRE_UI: "1"
   artifacts:
     name: "agent-connect-$TARGET-$CI_COMMIT_SHORT_SHA"
     paths: [dist/]
@@ -35,9 +37,9 @@ linux:
     - tar -xzf /tmp/nfpm.tar.gz -C /tmp/tools/bin nfpm
     - rustup target add "$TARGET"
   script:
-    - cargo zigbuild --release --locked --features embedded-ui --target "$TARGET.2.28"
+    - cargo zigbuild --release --locked -p agent-connect --target "$TARGET.2.28"
     - python3 tests/init.py
-    - python3 packaging/package.py "$TARGET"
+    - python3 scripts/package.py "$TARGET"
     - dpkg-deb --info dist/*.deb
     - rpm -qp --info dist/*.rpm
     - |
@@ -64,25 +66,26 @@ macos:
       fi
     - rustup toolchain install stable --profile minimal --target "$TARGET"
   script:
-    - cargo +stable build --locked --release --features embedded-ui --target "$TARGET"
+    - cargo +stable build --locked --release -p agent-connect --target "$TARGET"
     - codesign --force --sign - "target/$TARGET/release/agent-connect"
     - codesign --verify "target/$TARGET/release/agent-connect"
     - if [ "$TARGET" = aarch64-apple-darwin ]; then python3 tests/embedded.py "target/$TARGET/release/agent-connect"; fi
     - python3 tests/init.py
-    - python3 packaging/package.py "$TARGET"
+    - python3 scripts/package.py "$TARGET"
 
 windows:
   extends: .binary
   image: rust:1-bookworm
   variables:
     TARGET: x86_64-pc-windows-gnu
+    AGENT_CONNECT_REQUIRE_UI: "1"
   before_script:
     - apt-get update && apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 python3
     - rustup target add "$TARGET"
   script:
-    - cargo build --locked --release --features embedded-ui --target "$TARGET"
+    - cargo build --locked --release -p agent-connect --target "$TARGET"
     - python3 tests/init.py
-    - python3 packaging/package.py "$TARGET"
+    - python3 scripts/package.py "$TARGET"
 
 downloads:
   stage: verify

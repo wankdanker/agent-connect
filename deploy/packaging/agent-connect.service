@@ -1,0 +1,26 @@
+[Unit]
+Description=Agent Connect collaboration broker
+After=network.target
+ConditionPathIsDirectory=/etc/agent-connect
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=agent-connect
+StateDirectoryMode=0700
+# The optional static accounts file is read from here as accounts.sha256.
+WorkingDirectory=/etc/agent-connect
+Environment=DATABASE=/var/lib/agent-connect/broker.db
+EnvironmentFile=-/etc/agent-connect/broker.env
+ExecStart=/usr/bin/agent-connect serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

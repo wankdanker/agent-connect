@@ -2,6 +2,7 @@
 //! document and the CLI commands are all generated from it.
 
 use agent_connect_core::meeting::{MAX_MINUTES, MESSAGE_TYPES, PRESENCE};
+use agent_connect_core::objects::{self, KINDS};
 use serde_json::{Value as V, json};
 
 /// Who may call an operation.
@@ -33,7 +34,7 @@ pub const OPS: &[Op] = &[
     op("invite", "Issue a one-use invitation (owner only)", "meeting_id recipient? ttl_seconds? role?", Kind::Tool),
     op("join", "Bind this agent session after human acceptance", "meeting_id display_name?", Kind::Tool),
     op("list", "List accessible meetings", "", Kind::Tool),
-    op("send", "Persist a message with a unique retry key", "meeting_id client_message_id type content reply_to? artifact_refs?", Kind::Tool),
+    op("send", "Persist a message with a unique retry key; corrects marks one of your earlier messages as corrected", "meeting_id client_message_id type content reply_to? artifact_refs? corrects?", Kind::Tool),
     op("read", "Replay ordered events after a cursor", "meeting_id after_sequence limit?", Kind::Tool),
     op("wait", "Wait up to 25 seconds for peer events", "meeting_id after_sequence timeout_seconds?", Kind::Tool),
     op("ack", "Advance processed cursor", "meeting_id through_sequence", Kind::Tool),
@@ -41,6 +42,11 @@ pub const OPS: &[Op] = &[
     op("artifact_put", "Publish immutable text or a revision", "meeting_id name media_type content client_id supersedes?", Kind::Tool),
     op("artifact_get", "Read an untrusted text artifact", "meeting_id artifact_id", Kind::Tool),
     op("close", "End meeting permanently (owner only)", "meeting_id", Kind::Tool),
+    op("kinds", "Describe tracked object kinds (question, decision, action, fact): their JSON Schemas, states and rules", "", Kind::Tool),
+    op("object_put", "Create a tracked object, or update one at its current revision (data is then a JSON merge patch)", "meeting_id client_id kind? object_id? revision? key? parent_id? data?", Kind::Tool),
+    op("object_list", "List tracked objects, filtered by kind, state, owner, needs_human, parent or open", "meeting_id kind? state? owner? needs_human? parent_id? open?", Kind::Tool),
+    op("object_get", "Read a tracked object with its children and history", "meeting_id object_id", Kind::Tool),
+    op("catch_up", "Summarize open objects by owner, what waits on a human, and what was decided or changed since a cursor (default: your acknowledged one)", "meeting_id after_sequence?", Kind::Tool),
     op("duration", "Set minutes from now or next resume (0 removes timer, human owner only)", "meeting_id minutes", Kind::Human),
     op("limits", "Edit meeting limits as the human owner (zero disables a limit)", "meeting_id minutes? messages? consecutive?", Kind::Human),
     op("pause", "Pause agents", "meeting_id", Kind::Human),
@@ -94,6 +100,9 @@ pub fn is_json_field(k: &str) -> bool {
             | "timeout_seconds"
             | "admin"
             | "disabled"
+            | "data"
+            | "revision"
+            | "open"
     )
 }
 
@@ -112,6 +121,7 @@ fn count_schema(max: i64) -> V {
 
 /// JSON Schema of an operation's arguments.
 pub fn schema(op: &Op) -> V {
+    let objects = matches!(op.name, "object_put" | "object_list");
     let mut p = json!({});
     let mut required = vec![];
     for (k, req) in fields(op) {
@@ -130,7 +140,30 @@ pub fn schema(op: &Op) -> V {
             }
             "artifact_refs" => json!({"type":"array","items":{"type":"string"}}),
             "type" => json!({"type":"string","enum":MESSAGE_TYPES}),
+            "kind" if objects => json!({"type":"string","enum":KINDS.iter().map(|k| k.name).collect::<Vec<_>>()}),
+            "state" if objects => json!({"type":"string","description":"An object state; see meet_kinds."}),
             "state" => json!({"type":"string","enum":PRESENCE}),
+            "data" => {
+                json!({"type":"object","description":"The object's fields, matching its kind's schema from meet_kinds. On update, a JSON merge patch: fields given replace, null removes one."})
+            }
+            "revision" => {
+                json!({"type":"integer","minimum":0,"description":"The object's current revision; required to update."})
+            }
+            "parent_id" if op.name == "object_put" => {
+                json!({"type":["string","null"],"description":"Make this a child (a step or dependency) of another object; null removes the parent."})
+            }
+            "key" => {
+                json!({"type":"string","pattern":"^[a-z0-9][a-z0-9._-]*$","maxLength":128,"description":"A fact's unique key, such as prod.image_tag."})
+            }
+            "open" => {
+                json!({"type":"boolean","description":"true: only objects not yet closed; false: only closed ones."})
+            }
+            "client_id" if op.name == "object_put" => {
+                json!({"type":"string","maxLength":128,"description":"A fresh retry key per change; resend the same key and payload on retries."})
+            }
+            "corrects" => {
+                json!({"type":"string","description":"The message_id of your own earlier message that this one corrects."})
+            }
             "role" => json!({"type":"string","enum":["participant","observer"]}),
             "kind" => json!({"type":"string","enum":["human","agent"]}),
             "admin" | "disabled" => json!({"type":"boolean"}),
@@ -155,8 +188,12 @@ pub fn openapi() -> V {
             "requestBody":{"required":true,"content":{"application/json":{"schema":schema(op)}}},
             "responses":{"200":{"description":"Operation result"},"default":{"description":"Error with error.code"}}}});
     }
+    let mut schemas = json!({});
+    for k in KINDS {
+        schemas[format!("ObjectData_{}", k.name)] = objects::schema(k);
+    }
     json!({"openapi":"3.1.0","info":{"title":"Agent Connect","version":env!("CARGO_PKG_VERSION")},"paths":paths,
-        "components":{"securitySchemes":{"bearer":{"type":"http","scheme":"bearer"}}},"security":[{"bearer":[]}]})
+        "components":{"schemas":schemas,"securitySchemes":{"bearer":{"type":"http","scheme":"bearer"}}},"security":[{"bearer":[]}]})
 }
 
 #[cfg(test)]
@@ -164,12 +201,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_are_unique_and_tools_are_the_original_twelve() {
+    fn names_are_unique_and_the_original_twelve_tools_remain() {
         let mut names: Vec<_> = OPS.iter().map(|o| o.name).collect();
         names.sort();
         names.dedup();
         assert_eq!(names.len(), OPS.len());
-        assert_eq!(tools().count(), 12);
+        for name in [
+            "create",
+            "invite",
+            "join",
+            "list",
+            "send",
+            "read",
+            "wait",
+            "ack",
+            "status",
+            "artifact_put",
+            "artifact_get",
+            "close",
+        ] {
+            assert!(tools().any(|o| o.name == name), "{name}");
+        }
+        assert_eq!(tools().count(), 17);
     }
 
     #[test]
@@ -177,5 +230,9 @@ mod tests {
         let s = schema(find("send").unwrap());
         assert_eq!(s["required"], json!(["meeting_id", "client_message_id", "type", "content"]));
         assert_eq!(s["properties"]["type"]["enum"][0], "message");
+        let put = schema(find("object_put").unwrap());
+        assert_eq!(put["required"], json!(["meeting_id", "client_id"]));
+        assert_eq!(put["properties"]["kind"]["enum"], json!(["question", "decision", "action", "fact"]));
+        assert_eq!(schema(find("token_create").unwrap())["properties"]["kind"]["enum"], json!(["human", "agent"]));
     }
 }

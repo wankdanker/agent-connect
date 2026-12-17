@@ -16,6 +16,9 @@ pub enum Error {
     /// `invalid_input`, `invalid_cursor`, `invalid_invitation`, `quota`, ...
     #[error("{0}")]
     Invalid(&'static str),
+    /// `invalid_input`, naming the field that was rejected.
+    #[error("invalid_input")]
+    Field(&'static str),
     #[error("rate_limit")]
     RateLimited,
     #[error("database: {0}")]
@@ -32,6 +35,7 @@ impl Error {
         match self {
             Error::Unauthorized => "unauthorized",
             Error::Forbidden(c) | Error::Conflict(c) | Error::Invalid(c) => c,
+            Error::Field(_) => "invalid_input",
             Error::NotFound => "not_found",
             Error::RateLimited => "rate_limit",
             Error::Db(_) | Error::Internal(_) => "internal",
@@ -45,9 +49,17 @@ impl Error {
             Error::Forbidden(_) => 403,
             Error::NotFound => 404,
             Error::Conflict(_) => 409,
-            Error::Invalid(_) => 400,
+            Error::Invalid(_) | Error::Field(_) => 400,
             Error::RateLimited => 429,
             Error::Db(_) | Error::Internal(_) => 500,
+        }
+    }
+
+    /// The rejected field, for `invalid_input` errors that know it.
+    pub fn field(&self) -> Option<&'static str> {
+        match self {
+            Error::Field(f) => Some(f),
+            _ => None,
         }
     }
 

@@ -6,6 +6,7 @@
 pub mod accounts;
 pub mod error;
 pub mod meeting;
+pub mod objects;
 pub mod store;
 
 pub use error::{Error, Result};

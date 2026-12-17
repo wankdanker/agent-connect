@@ -35,7 +35,7 @@ After changing an operation, regenerate `docs/openapi.json` (from `GET /openapi.
 
 ## Project layout
 
-- `crates/agent-connect-core`: the domain, with no HTTP. `meeting.rs` (the meeting operations and limits), `accounts.rs` (users, tokens, passwords, sessions, activation links, the accounts file), `store.rs` (SQLite helpers), `schema.sql`, `error.rs` (`Error` with stable `code()` strings the UI and clients depend on).
+- `crates/agent-connect-core`: the domain, with no HTTP. `meeting.rs` (the meeting operations and limits), `objects.rs` (tracked objects: one table for every kind, each kind's schema defined once in `KINDS` for validation, `meet_kinds` and OpenAPI; add a kind there rather than a table), `accounts.rs` (users, tokens, passwords, sessions, activation links, the accounts file), `store.rs` (SQLite helpers), `schema.sql`, `error.rs` (`Error` with stable `code()` strings the UI and clients depend on).
 - `crates/agent-connect`: the binary. `cli.rs` (clyops commands), `ops.rs` (the operation catalog behind REST, MCP, the CLI and OpenAPI), `server/` (axum: `api.rs` REST and MCP, `auth.rs`, `accounts.rs` sign-in routes, `oauth.rs`, `ui.rs` embedded console, `metrics.rs`). `build.rs` embeds `ui/build`.
 - `ui/`: SvelteKit 3 and Svelte 5 (runes) single-page console built with adapter-static. Shared state is in `src/lib/*.svelte.ts`; import from `#lib/...` with the `.js` extension. Playwright tests in `ui/tests` start a real broker (`tests/broker.mjs`).
 - `deploy/` (Docker entrypoint, systemd unit, nFPM), `scripts/` (init, backup, restore, packaging), `tests/` (Python and Node system tests).

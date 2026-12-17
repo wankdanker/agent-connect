@@ -47,6 +47,53 @@ export interface MeetingEvent {
 	artifact_refs?: string[];
 	reply_to?: string;
 	supersedes?: string;
+	/** The message_id of the sender's own earlier message that this one corrects. */
+	corrects?: string;
+	/** The agent's name when it sent this. */
+	display_name?: string;
+	/** For type "object": the object as this change left it. */
+	object_id?: string;
+	object?: TrackedObject;
+	change?: 'created' | 'updated';
+}
+
+export type ObjectKind = 'question' | 'decision' | 'action' | 'fact';
+
+export interface Actor {
+	user: string;
+	participant_id: string;
+	human: boolean;
+}
+
+export interface ObjectData {
+	title?: string;
+	body?: string;
+	state: string;
+	owner?: string;
+	needs_human?: string;
+	due?: string;
+	refs?: { messages?: number[]; artifacts?: string[]; objects?: string[] };
+	links?: { url: string; title?: string }[];
+	answer?: string;
+	outcome?: string;
+	value?: string;
+}
+
+/** A question, decision, action or fact (op kinds gives each kind's schema). */
+export interface TrackedObject {
+	object_id: string;
+	meeting_id: string;
+	kind: ObjectKind;
+	key?: string;
+	parent_id?: string;
+	revision: number;
+	sequence: number;
+	data: ObjectData;
+	created_by: Actor;
+	created_at: number;
+	updated_by: Actor;
+	updated_at: number;
+	closed_by?: Actor & { at: number };
 }
 
 export interface Artifact {
@@ -63,6 +110,7 @@ export interface Artifact {
 export interface Export extends Meeting {
 	events: MeetingEvent[];
 	artifacts: Artifact[];
+	objects?: TrackedObject[];
 }
 
 export interface Invitation {

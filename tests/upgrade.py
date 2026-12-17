@@ -138,6 +138,11 @@ refreshed = ok('/oauth/token', dict(client_id=client, grant_type='refresh_token'
 assert ok('/mcp', mcp, refreshed['access_token'])['result']['tools'], 'refreshed OAuth token'
 me = ok('/v1/me', {}, console)
 assert me == {'user': 'alice', 'admin': False, 'password': False, 'file': True}, me
+# Tracked objects live in a new table and as events the earlier release must still read.
+ok('/v1/object_put', {'meeting_id': room, 'client_id': 'o1', 'kind': 'question',
+                      'data': {'title': 'Staging first?', 'needs_human': 'alice'}}, bob['agent'])
+ok('/v1/object_put', {'meeting_id': room, 'client_id': 'o2', 'kind': 'fact', 'key': 'region',
+                      'data': {'value': 'us-west-2'}}, alice['agent'])
 stop(server)
 
 # 3. Rolling back to the earlier release on the upgraded database still works.
@@ -145,6 +150,15 @@ server = start(old)
 assert [m['meeting_id'] for m in ok('/v1/list', {}, alice['agent'])['meetings']] == [room]
 events = ok('/v1/read', {'meeting_id': room, 'after_sequence': 0}, alice['agent'])['events']
 assert any(e['content'] == 'after' for e in events)
+assert sum(e['type'] == 'object' for e in events) == 2
+ok('/v1/send', {'meeting_id': room, 'client_message_id': 'm3', 'type': 'message', 'content': 'rolled back'},
+   alice['agent'])
 assert ok('/v1/list', {}, bob['human'])['human'] is True
+stop(server)
+
+# 4. Upgrading again keeps the objects written before the rollback.
+server = start(new)
+assert [o['data'].get('value') for o in ok('/v1/object_list', {'meeting_id': room}, alice['agent'])['objects']] \
+    == [None, 'us-west-2']
 stop(server)
 print('Upgrade and rollback passed')

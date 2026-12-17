@@ -20,8 +20,20 @@ pub const PRESENCE: &[&str] = &["active", "waiting", "offline", "blocked", "done
 
 /// Operations that only read, and so never wake waiting agents.
 pub fn is_read_only(op: &str, v: &V) -> bool {
-    matches!(op, "list" | "wait" | "read" | "ack" | "export" | "artifact_get" | "preview")
-        || (op == "status" && v.get("state").is_none())
+    matches!(
+        op,
+        "list"
+            | "wait"
+            | "read"
+            | "ack"
+            | "export"
+            | "artifact_get"
+            | "preview"
+            | "kinds"
+            | "object_list"
+            | "object_get"
+            | "catch_up"
+    ) || (op == "status" && v.get("state").is_none())
 }
 
 // A JSON null becomes SQL NULL, so untimed rooms never match the expiry query.
@@ -29,7 +41,7 @@ fn deadline(start: i64, minutes: i64) -> V {
     if minutes == 0 { V::Null } else { json!(start + minutes * 60) }
 }
 
-fn int(v: &V, k: &str) -> i64 {
+pub(crate) fn int(v: &V, k: &str) -> i64 {
     v[k].as_i64().unwrap_or(0)
 }
 
@@ -56,8 +68,13 @@ pub fn cleanup(db: &Db, audit_days: i64) -> Result<usize> {
     Ok(n)
 }
 
+/// Whether agents may post: open and within its time limit.
+pub(crate) fn is_active(r: &V, t: i64) -> bool {
+    r["state"] == "OPEN" && (r["minutes"] == 0 || r["deadline"].as_i64().is_some_and(|end| t < end))
+}
+
 #[allow(clippy::too_many_arguments)]
-fn append(
+pub(crate) fn append(
     db: &Db,
     r: &mut V,
     sender: &str,
@@ -70,7 +87,18 @@ fn append(
     let n = int(r, "sequence") + 1;
     let mut e = json!({"sequence":n,"message_id":id(),"meeting_id":r["meeting_id"],"sender_participant_id":sender,
         "user":user,"type":kind,"content":content,"created_at":now()});
-    for k in ["artifact_id", "artifact_refs", "reply_to", "human", "supersedes"] {
+    for k in [
+        "artifact_id",
+        "artifact_refs",
+        "reply_to",
+        "human",
+        "supersedes",
+        "corrects",
+        "display_name",
+        "object_id",
+        "object",
+        "change",
+    ] {
         if !extra[k].is_null() {
             e[k] = extra[k].clone()
         }
@@ -126,6 +154,9 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
             [u],
         )?;
         return Ok(json!({"user":u,"human":a.human,"meetings":meetings}));
+    }
+    if op == "kinds" {
+        return Ok(crate::objects::describe());
     }
     if op == "create" {
         let m = id();
@@ -232,7 +263,8 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
             ensure!(a.human, Error::Forbidden("forbidden"));
             audit(db, u, op, m)?;
             r["events"] = json!(rows(db, "SELECT body FROM events WHERE room=? ORDER BY n", [m])?);
-            r["artifacts"] = json!(rows(db, "SELECT body FROM artifacts WHERE room=?", [m])?)
+            r["artifacts"] = json!(rows(db, "SELECT body FROM artifacts WHERE room=?", [m])?);
+            r["objects"] = json!(rows(db, "SELECT body FROM objects WHERE room=? ORDER BY rowid", [m])?)
         }
         return Ok(r);
     }
@@ -262,7 +294,13 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
         }
         return Ok(p);
     }
+    if matches!(op, "object_list" | "object_get" | "catch_up") {
+        return crate::objects::read(db, op, v, &r, &p);
+    }
     ensure!(write, Error::Forbidden("forbidden"));
+    if op == "object_put" {
+        return crate::objects::put(db, a, v, &mut r, &p, closed);
+    }
     if matches!(op, "send" | "artifact_put" | "human") {
         return post(db, a, op, v, &mut r, &mut p, closed);
     }
@@ -332,14 +370,12 @@ fn post(db: &Db, a: &Actor, op: &str, v: &V, r: &mut V, p: &mut V, closed: bool)
         ensure!(digest == d, Error::Conflict("conflict"));
         return Ok(e);
     }
-    ensure!(
-        !closed
-            && (human
-                || r["state"] == "OPEN" && (r["minutes"] == 0 || r["deadline"].as_i64().is_some_and(|end| t < end))),
-        Error::Conflict("inactive")
-    );
+    ensure!(!closed && (human || is_active(r, t)), Error::Conflict("inactive"));
     let body = string(v, "content", if art { 262144 } else { 32768 })?;
     let mut extra = json!({"human":human});
+    if !p["display_name"].is_null() {
+        extra["display_name"] = p["display_name"].clone()
+    }
     let mut label = body;
     let kind = if art {
         let name = string(v, "name", 160)?;
@@ -377,6 +413,19 @@ fn post(db: &Db, a: &Actor, op: &str, v: &V, r: &mut V, p: &mut V, closed: bool)
                 Error::NotFound
             );
             extra["reply_to"] = v["reply_to"].clone()
+        }
+        if v.get("corrects").is_some() {
+            // Only your own earlier message can be marked as corrected.
+            ensure!(
+                exists(
+                    db,
+                    "SELECT 1 FROM events WHERE room=? AND sender=? AND body->>'message_id'=? AND body->>'type' IN \
+                     ('message','question','answer','proposal','decision','progress','blocked','done')",
+                    [m, s, string(v, "corrects", 32)?]
+                )?,
+                Error::Field("corrects")
+            );
+            extra["corrects"] = v["corrects"].clone()
         }
         if let Some(refs) = v.get("artifact_refs") {
             for f in refs.as_array().filter(|x| x.len() <= 32).ok_or_else(invalid)? {

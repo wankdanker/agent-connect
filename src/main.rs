@@ -78,6 +78,11 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
 ];
 const EXTRA: &[(&str, &str, &str)] = &[
+    (
+        "duration",
+        "Set minutes from now or next resume (0 removes timer, human owner only)",
+        "meeting_id minutes",
+    ),
     ("pause", "Pause agents", "meeting_id"),
     ("resume", "Renew budget", "meeting_id"),
     ("export", "Download transcript", "meeting_id"),
@@ -92,6 +97,9 @@ const EXTRA: &[(&str, &str, &str)] = &[
     ("accept", "Redeem invitation", "secret"),
     ("preview", "Review invitation", "secret"),
 ];
+fn minutes_schema() -> V {
+    json!({"type":"integer","minimum":0,"maximum":MAX_MINUTES,"description":"Minutes per active window. Zero disables automatic time pauses."})
+}
 fn schema(fields: &str) -> V {
     let mut p = json!({});
     let mut required = vec![];
@@ -101,8 +109,9 @@ fn schema(fields: &str) -> V {
             required.push(k)
         }
         p[k] = match k {
+            "minutes" => minutes_schema(),
             "limits" => {
-                json!({"type":"object","properties":{"minutes":{"type":"integer"},"consecutive":{"type":"integer"},"messages":{"type":"integer"},"retention_days":{"type":"integer"}}})
+                json!({"type":"object","properties":{"minutes":minutes_schema(),"consecutive":{"type":"integer"},"messages":{"type":"integer"},"retention_days":{"type":"integer"}}})
             }
             "after_sequence" | "through_sequence" | "limit" | "timeout_seconds" | "ttl_seconds" => {
                 json!({"type":"integer","minimum":0})
@@ -581,8 +590,8 @@ async fn main() -> Result<()> {
         let x = args.str(&k.to_uppercase());
         if !x.is_empty() {
             body[k] = match k {
-                "limits" | "artifact_refs" | "through_sequence" | "after_sequence" | "limit"
-                | "ttl_seconds" | "timeout_seconds" => serde_json::from_str(x)?,
+                "minutes" | "limits" | "artifact_refs" | "through_sequence" | "after_sequence"
+                | "limit" | "ttl_seconds" | "timeout_seconds" => serde_json::from_str(x)?,
                 _ => json!(x),
             }
         }

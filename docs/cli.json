@@ -870,6 +870,57 @@
       "commands": []
     },
     {
+      "name": "duration",
+      "description": "Set minutes from now or next resume (0 removes timer, human owner only)",
+      "epilog": "",
+      "arguments": [],
+      "options": [
+        {
+          "name": "meeting-id",
+          "shortName": "",
+          "variableName": "MEETING_ID",
+          "env": "MEETING_ID",
+          "description": "meeting id",
+          "default": "",
+          "group": "Options",
+          "type": "string",
+          "isFlag": false,
+          "isArray": false,
+          "required": true,
+          "validation": "",
+          "choices": [],
+          "schema": null,
+          "secret": false,
+          "dynamic": false
+        },
+        {
+          "name": "minutes",
+          "shortName": "",
+          "variableName": "MINUTES",
+          "env": "MINUTES",
+          "description": "minutes",
+          "default": "",
+          "group": "Options",
+          "type": "string",
+          "isFlag": false,
+          "isArray": false,
+          "required": true,
+          "validation": "",
+          "choices": [],
+          "schema": null,
+          "secret": false,
+          "dynamic": false
+        }
+      ],
+      "requiredCommands": [],
+      "effects": [],
+      "constraints": [],
+      "stdin": null,
+      "stdout": null,
+      "roles": [],
+      "commands": []
+    },
+    {
       "name": "pause",
       "description": "Pause agents",
       "epilog": "",

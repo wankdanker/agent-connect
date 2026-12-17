@@ -23,6 +23,17 @@ fn number(v: &V, k: &str, d: i64, min: i64, max: i64) -> Result<i64> {
     ensure!((min..=max).contains(&n), "invalid_input");
     Ok(n)
 }
+pub const MAX_MINUTES: i64 = 365 * 24 * 60;
+
+// A JSON null becomes SQL NULL, so untimed rooms never match the expiry query.
+fn deadline(start: i64, minutes: i64) -> V {
+    if minutes == 0 {
+        V::Null
+    } else {
+        json!(start + minutes * 60)
+    }
+}
+
 fn rows(db: &Db, sql: &str, p: impl Params) -> Result<Vec<V>> {
     Ok(db
         .prepare(sql)?
@@ -146,8 +157,8 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
     if op == "create" {
         let m = id();
         let l = &v["limits"];
-        let minutes = number(l, "minutes", 60, 1, 1440)?;
-        let mut r = json!({"meeting_id":m,"title":string(v,"title",160)?,"goal":string(v,"goal",4096)?,"owner":u,"state":"OPEN","sequence":0,"created_at":t,"retention_days":number(l,"retention_days",30,1,365)?,"max_messages":number(l,"messages",100,1,1000)?,"max_consecutive":number(l,"consecutive",10,1,100)?,"minutes":minutes,"deadline":t+minutes*60,"used":0,"streak":0});
+        let minutes = number(l, "minutes", 60, 0, MAX_MINUTES)?;
+        let mut r = json!({"meeting_id":m,"title":string(v,"title",160)?,"goal":string(v,"goal",4096)?,"owner":u,"state":"OPEN","sequence":0,"created_at":t,"retention_days":number(l,"retention_days",30,1,365)?,"max_messages":number(l,"messages",100,1,1000)?,"max_consecutive":number(l,"consecutive",10,1,100)?,"minutes":minutes,"deadline":deadline(t,minutes),"used":0,"streak":0});
         db.execute("INSERT INTO rooms VALUES(?,?)", params![m, r])?;
         let p = member(db, &m, u, "owner", if a.human { None } else { Some(b) })?;
         append(
@@ -331,7 +342,11 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
             return Ok(e);
         }
         ensure!(
-            !closed && (human || r["state"] == "OPEN" && t < r["deadline"].as_i64().unwrap()),
+            !closed
+                && (human
+                    || r["state"] == "OPEN"
+                        && (r["minutes"] == 0
+                            || r["deadline"].as_i64().is_some_and(|end| t < end))),
             "inactive"
         );
         let body = string(v, "content", if art { 262144 } else { 32768 })?;
@@ -508,10 +523,38 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
         "cancel_invites" if a.human => {
             db.execute("DELETE FROM invites WHERE room=?", [m])?;
         }
+        "duration" if a.human => {
+            let minutes = number(v, "minutes", -1, 0, MAX_MINUTES)?;
+            r["minutes"] = json!(minutes);
+            let paused = r["state"] == "PAUSED";
+            r["deadline"] = if paused {
+                V::Null
+            } else {
+                deadline(t, minutes)
+            };
+            let description = if minutes == 0 {
+                "Time limit removed".to_string()
+            } else if paused {
+                format!("Time limit set to {minutes} minutes on resume")
+            } else {
+                format!("Time limit set to {minutes} minutes from now")
+            };
+            append(
+                db,
+                &mut r,
+                s,
+                u,
+                op,
+                &description,
+                None,
+                &json!({"human":true}),
+            )?;
+            return Ok(r);
+        }
         "pause" if a.human => r["state"] = json!("PAUSED"),
         "resume" if a.human && r["state"] == "PAUSED" => {
             r["state"] = json!("OPEN");
-            r["deadline"] = json!(t + r["minutes"].as_i64().unwrap() * 60);
+            r["deadline"] = deadline(t, r["minutes"].as_i64().unwrap());
             r["used"] = json!(0);
             r["streak"] = json!(0)
         }

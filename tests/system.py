@@ -57,7 +57,40 @@ def pair(i,check=False):
     tool(a+1,'join',**d)
     return d
 
+def durations():
+    d = pair(5)
+    assert post(10, 'status', **d)['minutes'] == 60
+    post(10, 'duration', 403, **d, minutes=0)
+    post(11, 'duration', 403, True, **d, minutes=0)
+    for bad in (-1, 525601, 1.5, None):
+        post(10, 'duration', 400, True, **d, minutes=bad)
+    tool(10, 'send', **d, client_message_id='a', type='question', content='Ready?')
+    r = post(10, 'duration', human=True, **d, minutes=10080)
+    assert abs(r['deadline'] - time.time() - 604800) < 3
+    assert r['used'] == r['streak'] == 1
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE rooms SET data=json_set(data,'$.deadline',0) WHERE id=?", (d['meeting_id'],))
+    time.sleep(1.5)
+    r = post(10, 'duration', human=True, **d, minutes=0)
+    assert r['deadline'] is None and r['state']=='PAUSED'
+    post(10, 'resume', human=True, **d)
+    server.terminate()
+    server.wait()
+    start()
+    time.sleep(1.1)
+    r = post(10, 'status', **d)
+    assert r['state']=='OPEN' and r['deadline'] is None
+    tool(11, 'send', **d, client_message_id='b', type='answer', content='Yes')
+    post(10, 'close', **d)
+    post(10, 'duration', 409, True, **d, minutes=120)
+    new = tool(10, 'create', title='Unlimited', goal='Test', limits={'minutes':0,'messages':1})
+    assert new['deadline'] is None
+    mid = new['meeting_id']
+    tool(10, 'send', meeting_id=mid, client_message_id='x', type='message', content='Hello')
+    assert post(10, 'status', meeting_id=mid)['state']=='PAUSED'
+
 def test():
+    durations()
     for method in ['initialize','tools/list']:
         assert 'result' in post(0,'rpc',jsonrpc='2.0',id=1,method=method)
     d=pair(0,True)

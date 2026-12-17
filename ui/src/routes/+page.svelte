@@ -24,6 +24,7 @@
     Trash2,
   } from "@lucide/svelte";
   import "./style.css";
+  import Duration from "./Duration.svelte";
   let token = "",
     secret = "",
     visible = false,
@@ -46,6 +47,8 @@
     dialog,
     connected = false,
     minutes = 60,
+    editMinutes = 60,
+    editingId = "",
     messages = 100,
     retention = 30,
     consecutive = 10,
@@ -98,6 +101,10 @@
     }
   }
   function show(name) {
+    if (name === "Edit duration") {
+      editMinutes = room.minutes;
+      editingId = room.meeting_id;
+    }
     modal = name;
     error = "";
     dialog.showModal();
@@ -385,10 +392,26 @@
         </button>
         <div class="budget">
           {room.used} / {room.max_messages} messages · {room.streak} / {room.max_consecutive}
-          consecutive · {room.state === "OPEN"
-            ? Math.max(0, Math.ceil((room.deadline - Date.now() / 1000) / 60)) +
-              " min remaining"
-            : room.state} · {room.retention_days} days retention
+          consecutive · {room.retention_days} days retention
+          {#if !closed}
+            <div class="row timer">
+              <span>
+                {room.minutes === 0
+                  ? "No time limit"
+                  : room.state === "PAUSED"
+                    ? room.minutes + " min on resume"
+                    : Math.max(
+                        0,
+                        Math.ceil((room.deadline - Date.now() / 1000) / 60),
+                      ) + " min remaining"}
+              </span>
+              {#if owner}
+                <button class="plain" on:click={() => show("Edit duration")}>
+                  Edit duration
+                </button>
+              {/if}
+            </div>
+          {/if}
         </div>
         <div class="row">
           {#each room.members as p}<div class="member">
@@ -498,6 +521,22 @@
       Only share approved information. Members and the broker operator can read
       the transcript. Tokens stay in memory until reload.
     </p>
+  {:else if modal === "Edit duration" && room && editingId === selected && owner && !closed}
+    <form
+      on:submit|preventDefault={() =>
+        attempt(() => act("duration", { minutes: editMinutes }))}
+    >
+      <Duration bind:minutes={editMinutes} />
+      <p>
+        {room.state === "PAUSED"
+          ? "The meeting stays paused. The new setting applies when you resume."
+          : editMinutes === 0
+            ? "This meeting won’t pause because of elapsed time."
+            : "The timer restarts from the moment you save."}
+        Message limits and current counts stay the same.
+      </p>
+      <button class="primary full" disabled={busy}>Save duration</button>
+    </form>
   {:else if modal === "New meeting"}
     <form
       on:submit|preventDefault={() =>
@@ -520,10 +559,9 @@
         Shared goal<textarea required maxlength="4096" bind:value={goal}
         ></textarea>
       </label>
+      <Duration bind:minutes />
       <details>
-        <summary>Budgets & retention</summary><label>
-          Minutes<input type="number" min="1" max="1440" bind:value={minutes} />
-        </label><label>
+        <summary>Message limits & retention</summary><label>
           Messages<input
             type="number"
             min="1"

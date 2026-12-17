@@ -387,3 +387,11 @@ label textarea {
     min-height: calc(100svh - 62px);
   }
 }
+.timer {
+  margin-top: 4px;
+}
+.timer button {
+  color: #bdaaff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

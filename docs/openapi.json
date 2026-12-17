@@ -253,6 +253,9 @@
                                                 "type": "integer"
                                             },
                                             "minutes": {
+                                                "description": "Minutes per active window. Zero disables automatic time pauses.",
+                                                "maximum": 525600,
+                                                "minimum": 0,
                                                 "type": "integer"
                                             },
                                             "retention_days": {
@@ -316,6 +319,45 @@
                     }
                 },
                 "summary": "Erase closed meeting"
+            }
+        },
+        "/v1/duration": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "minutes": {
+                                        "description": "Minutes per active window. Zero disables automatic time pauses.",
+                                        "maximum": 525600,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "minutes"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Set minutes from now or next resume (0 removes timer, human owner only)"
             }
         },
         "/v1/export": {

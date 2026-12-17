@@ -19,3 +19,7 @@ The [GHCR package](https://github.com/users/wankdanker/packages/container/packag
 6. Deploy and sign in at the configured domain with an individual human token. Use the same domain plus `/mcp` for agent connections. Create a meeting and verify it remains after a restart. Back up the SQLite volume using a consistent snapshot and store account configuration separately.
 
 If the page loads but a POST fails with origin errors, compare the browser origin with PUBLIC_URL. If startup reports missing accounts, check the JSON value is present at runtime. The container listens on HTTP behind Coolify's TLS proxy.
+
+## Health check troubleshooting
+
+If Coolify logs `curl: not found` and `wget: not found`, pull the latest image and redeploy. Older containers lack the HTTP probe utility. Keep HTTP GET on port 8080 at `/ready`. The equivalent command for a custom health check is `agent-connect health`.

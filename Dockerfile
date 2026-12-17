@@ -15,6 +15,7 @@ COPY src src
 RUN cargo build --locked --release && strip target/release/agent-connect
 
 FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 RUN mkdir /data && chown 10001:10001 /data
 COPY --from=rust /app/target/release/agent-connect /usr/local/bin/

@@ -1,0 +1,45 @@
+name: agent-connect
+services:
+  broker:
+    build: .
+    image: agent-connect:local
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    volumes: [broker:/data]
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      TOKEN_FILE: /run/secrets/accounts
+      ISSUER: ${ISSUER:-}
+      JWKS_URL: ${JWKS_URL:-}
+      AUDIT_DAYS: ${AUDIT_DAYS:-90}
+    secrets: [accounts]
+    ports: ["127.0.0.1:${PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD","agent-connect","health"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+    logging:
+      options: {max-size: 10m, max-file: "3"}
+  proxy:
+    profiles: [tls]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      broker: {condition: service_healthy}
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+    ports: ["80:80","443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro",certs:/data,config:/config]
+secrets:
+  accounts:
+    file: ./accounts.sha256
+volumes:
+  broker:
+  certs:
+  config:

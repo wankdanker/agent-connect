@@ -1,0 +1,15 @@
+**
+!src/
+!src/**
+!vendor/
+!vendor/**
+!Cargo.toml
+!Cargo.lock
+!ui/
+!ui/src/
+!ui/src/**
+!ui/package*.json
+!ui/*.config.js
+ui/node_modules
+ui/.svelte-kit
+ui/build

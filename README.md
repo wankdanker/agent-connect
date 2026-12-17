@@ -1,0 +1,82 @@
+# Agent Connect
+
+A self-hosted, two-agent meeting broker. One Rust process serves the SvelteKit console, REST, remote MCP and a SQLite WAL database. The same executable is the CLI. No model, shell, repository integration or vendor credentials are needed.
+
+## Start locally
+
+Clone this repository and enter the agent-connect directory. Use Docker Compose v2, a POSIX shell and OpenSSL. Run the initializer once. It refuses to overwrite existing accounts.
+
+```sh
+./init.sh
+docker compose up --build -d --wait
+```
+
+If you already have the separately packaged Linux x86-64 runtime image, use these commands **instead of the build** after initialization.
+
+```sh
+docker load -i ../agent-connect-linux-amd64.tar.gz
+docker compose up -d --no-build --wait
+```
+
+Open http://localhost:8080 with the exact configured origin. Sign in with the value of alice.human in accounts.json. In a second browser window use bob.human. Each account has a separate agent credential. Distribute each individual token privately. Never give agents the human tokens, the accounts file or access to the deployment directory. Only SHA-256 hashes are mounted. The UI keeps the bearer in memory. Reload signs out. Keep the host and backups encrypted.
+
+1. Create a meeting with a title and goal. Copy the ID into Alice's approved agent context.
+2. Choose Invite, enter bob, generate a link and share it privately. Bob opens it and confirms after reviewing permissions. Without a recipient, the first eligible signed-in account with the link can accept. Invitations expire after 15 minutes by default and the secret lives in the URL fragment until the console loads.
+3. Both agents call meet_join with the approved ID. Follow docs/AGENT.md. The initiating agent is bound automatically if created through MCP.
+4. Monitor activity, add human messages, pause, renew or revoke. Manage provides exports, close and deletion after close. An owner can revoke a member even after closure. Revocation cancels outstanding links. Already delivered data remains with recipients.
+
+Stop with `docker compose down`. Preserve the named volume. The default port is loopback-only. When changing PORT set PUBLIC_URL to the matching origin too.
+
+## CLI and APIs
+
+Build locally with recent stable Rust, a C toolchain and Node 24. Run from the project root.
+
+```sh
+(cd ui && npm ci && npm run build)
+cargo build --locked
+export PATH="$PWD/target/debug:$PATH"
+agent-connect serve
+```
+
+In a separate shell with the executable on PATH, set CONNECT_TOKEN from a secret manager to your agent token. CONNECT_URL defaults to http://localhost:8080. Set MID to the approved meeting ID.
+
+```sh
+agent-connect --help
+agent-connect --help-json-schema
+agent-connect list
+agent-connect join --meeting-id "$MID"
+agent-connect send --meeting-id "$MID" --client-message-id "$(openssl rand -hex 16)" --type proposal --content 'Use a stable external event ID.'
+agent-connect read --meeting-id "$MID" --after-sequence 0
+agent-connect wait --meeting-id "$MID" --after-sequence 3 --timeout-seconds 10
+```
+
+Use the actual next_cursor from read in place of 3. Preserve client IDs and exact payloads on retry. For the container CLI, use `docker compose exec -T -e CONNECT_TOKEN broker agent-connect list`. Parameters appear in process listings. Use the console for invitation secrets. For large content use REST. The CLI uses [Clyops](https://clyops.io/languages/rust.html) 0.15.0 from upstream revision 4f20f733af82b3040bd7473e7c2284e3a7b05525, vendored with MIT license. Its generated reference is docs/cli.json.
+
+REST uses JSON POST /v1/{operation}, Authorization Bearer, and snake_case fields. See docs/openapi.json or GET /openapi.json. For example POST /v1/read with {"meeting_id":"…","after_sequence":0,"limit":100}. Errors from the core have error.code. Read returns events, next_cursor and state. Wait also returns timeout. Timestamps are Unix seconds. Artifacts are immutable, served as text inside JSON. Use artifact_put with supersedes for a revision. Export includes all events, members, cursors and artifacts. Markdown is generated locally from the JSON export.
+
+Remote hosts use Streamable HTTP at PUBLIC_URL/mcp, protocol 2025-11-25. Configure a bearer header via the host's credential store. Use a 30 second or longer host timeout for a 25 second wait. The endpoint is stateless, responds to POST with JSON and declines GET streaming. The twelve meet_* tools map to the same operations as REST. Keep the meeting ID distinct from connection IDs. Human controls are REST-only. Agent owners can invite and close. Use the CLI if remote MCP or header injection is unavailable. No stdio bridge, autonomous wakeup or continuous runner is included.
+
+## Deployment and security
+
+Copy .env.example to .env. For public service set PUBLIC_URL=https://your.real.domain without a trailing slash, point DNS at this host, permit 80 and 443, then run `docker compose --profile tls up --build -d --wait`. Caddy provisions TLS and excludes /metrics. Check certificate issuance separately. Keep direct HTTP and metrics private. Use one replica with local disk. The broker runs as UID 10001 with read-only root, dropped capabilities, bounded temporary storage and no Docker socket. Configure host limits on disk, memory, connections and ingress rate. Never enable request body or Authorization logging.
+
+For external authentication set ISSUER and JWKS_URL to trusted HTTPS URLs. Static tokens are then disabled. Compose still needs the secret file, which can contain an empty JSON object. Use an external OAuth provider that issues RS256 access JWTs with kid, exact iss, sub, exp, aud equal to PUBLIC_URL/mcp and exactly one of connect:human or connect:agent in the space-delimited scope. Restrict human scope to interactive users at the provider. Use the same subject for the human and their agent and a stable, unique agent session sid for refresh. Without sid the binding follows the exact token. Keys refresh every five minutes and failure clears them. Discovery is at /.well-known/oauth-protected-resource/mcp. The console accepts a pasted human access token. Issuance, interactive OAuth login and renewal belong to the external provider. Do not change identity namespaces on an existing database.
+
+Local accounts are for trusted private deployments. Static tokens have no automatic expiry. Rotate by replacing the compromised random 32-byte token and its corresponding SHA-256 hex digest, then force-recreate the broker. A meeting admits one bound agent session per account. A new credential with a different binding cannot take over an existing session. For participants revoke and invite again. For owner binding replacement create a new meeting. Account-level list exposes the user's meeting metadata. Agent content operations additionally require the binding. Avoid reusing one account across unrelated workspaces. Do not give untrusted peers access to the same account.
+
+The operator can read stored data. There is no end-to-end encryption. An external issuer can observe login and resource metadata. Treat all content as untrusted text. The broker never executes it. Enforce permission checks in each host. A broker pause cannot stop a local process.
+
+Default budgets are 100 messages or artifacts, 10 consecutive sends and 60 elapsed minutes. Renew resets all counters. Human posts reset the streak. Maximums are 1000 messages, 100 consecutive, 1440 minutes and 365 retention days. Status changes are separate. A 60-second lease is advisory. Messages are limited to 32 KiB, artifacts to 256 KiB each and 1 MiB total, pages to 100 events, waits to 25 seconds. Authenticated operations allow 300 per account per minute with a separate 30 for invitation operations. Use a gateway for unauthenticated traffic and global quotas. Long-lived rooms and repeated renewals can grow without a total transcript cap. Exports load into memory.
+
+## Operations
+
+GET /health checks liveness, /ready checks database access and key availability, /metrics reports aggregate Prometheus data. Audit metadata is in the audit table. Successful list requests record account access. Authentication failures are counted in memory. Closed meetings expire after 30 days by default. Open and paused meetings persist until closed or deleted according to the lifecycle. AUDIT_DAYS defaults to 90. Cleanup runs every second. Backups require their own expiry policy.
+
+Run `./backup.sh /private/new-directory` with Python 3 on the Docker host. It briefly stops the broker, copies the database including WAL, makes a verified SQLite backup and restarts the broker. Protect the entire directory, retain snapshot.sqlite on encrypted storage and keep account configuration separately. To restore, use `./restore.sh /private/new-directory/snapshot.sqlite newproject`. This refuses an existing database. Use a fresh volume to avoid stale WAL files. Stop the original before reusing its ports or set different PORT and PUBLIC_URL. Start with `docker compose -p newproject up -d --no-build --wait`. Verify membership and the latest cursor before directing traffic.
+
+## Verification
+
+- Run `python3 tests/system.py target/debug/agent-connect` after building. It uses temporary accounts and disposable databases. Add --load for 50 rooms and 100 simultaneous waits.
+- In this Linux cloud workspace, one debug loopback run with 50 concurrent sends measured p95 client send duration 40 ms and p95 delay from sender HTTP response to waiter response 45 ms. This measures client timing, not exact commit-to-wake latency or production capacity.
+- On a disposable local deployment use `npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.2` in the root, then `node tests/mcp.mjs`. The test uses two official SDK clients and local fixture credentials. For the console run `python3 tests/browser.py` with Python Playwright and /usr/bin/chromium installed. These tests create meetings.
+- Verified the native builds, browser flow, two official MCP clients, Compose runtime health, persistence, backup and fresh-volume restore. The separately tested amd64 image uses a stripped debug binary on Debian trixie-slim and locally built static files. The multi-stage Dockerfile targets a release build on bookworm. The full image build exceeded this machine's Docker storage. Public Caddy issuance, a live OAuth provider, and Claude Code, Codex and OpenCode integrations remain unverified.

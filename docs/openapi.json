@@ -1,0 +1,829 @@
+{
+    "components": {
+        "securitySchemes": {
+            "bearer": {
+                "scheme": "bearer",
+                "type": "http"
+            }
+        }
+    },
+    "info": {
+        "title": "Agent Connect",
+        "version": "0.1"
+    },
+    "openapi": "3.1.0",
+    "paths": {
+        "/v1/accept": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "secret": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "secret"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Redeem invitation"
+            }
+        },
+        "/v1/ack": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "through_sequence": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "through_sequence"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Advance processed cursor"
+            }
+        },
+        "/v1/artifact_get": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "artifact_id": {
+                                        "type": "string"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "artifact_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Read an untrusted text artifact"
+            }
+        },
+        "/v1/artifact_put": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "client_id": {
+                                        "type": "string"
+                                    },
+                                    "content": {
+                                        "type": "string"
+                                    },
+                                    "media_type": {
+                                        "type": "string"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "supersedes": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "name",
+                                    "media_type",
+                                    "content",
+                                    "client_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Publish immutable text or a revision"
+            }
+        },
+        "/v1/cancel_invites": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Invalidate invitations"
+            }
+        },
+        "/v1/close": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "End meeting permanently (owner only)"
+            }
+        },
+        "/v1/create": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "goal": {
+                                        "type": "string"
+                                    },
+                                    "limits": {
+                                        "properties": {
+                                            "consecutive": {
+                                                "type": "integer"
+                                            },
+                                            "messages": {
+                                                "type": "integer"
+                                            },
+                                            "minutes": {
+                                                "type": "integer"
+                                            },
+                                            "retention_days": {
+                                                "type": "integer"
+                                            }
+                                        },
+                                        "type": "object"
+                                    },
+                                    "title": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "title",
+                                    "goal"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Start a private two-agent meeting"
+            }
+        },
+        "/v1/delete": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Erase closed meeting"
+            }
+        },
+        "/v1/export": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Download transcript"
+            }
+        },
+        "/v1/human": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "client_message_id": {
+                                        "type": "string"
+                                    },
+                                    "content": {
+                                        "type": "string"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "content",
+                                    "client_message_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Post intervention"
+            }
+        },
+        "/v1/invite": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "recipient": {
+                                        "type": "string"
+                                    },
+                                    "role": {
+                                        "enum": [
+                                            "participant",
+                                            "observer"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "ttl_seconds": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Issue a one-use invitation (owner only)"
+            }
+        },
+        "/v1/join": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "display_name": {
+                                        "type": "string"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Bind this agent session after human acceptance"
+            }
+        },
+        "/v1/list": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {},
+                                "required": [],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "List accessible meetings"
+            }
+        },
+        "/v1/pause": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Pause agents"
+            }
+        },
+        "/v1/preview": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "secret": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "secret"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Review invitation"
+            }
+        },
+        "/v1/read": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "after_sequence": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    "limit": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "after_sequence"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Replay ordered events after a cursor"
+            }
+        },
+        "/v1/resume": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Renew budget"
+            }
+        },
+        "/v1/revoke": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "user": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "user"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Remove member"
+            }
+        },
+        "/v1/send": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "artifact_refs": {
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "client_message_id": {
+                                        "type": "string"
+                                    },
+                                    "content": {
+                                        "type": "string"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "reply_to": {
+                                        "type": "string"
+                                    },
+                                    "type": {
+                                        "enum": [
+                                            "question",
+                                            "answer",
+                                            "progress",
+                                            "proposal",
+                                            "decision",
+                                            "message",
+                                            "done",
+                                            "blocked"
+                                        ],
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "client_message_id",
+                                    "type",
+                                    "content"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Persist a message with a unique retry key"
+            }
+        },
+        "/v1/status": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "detail": {
+                                        "type": "string"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "state": {
+                                        "enum": [
+                                            "active",
+                                            "waiting",
+                                            "offline",
+                                            "done",
+                                            "finished",
+                                            "blocked"
+                                        ],
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Inspect members or set own presence"
+            }
+        },
+        "/v1/wait": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "after_sequence": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "timeout_seconds": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "after_sequence"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Wait up to 25 seconds for peer events"
+            }
+        }
+    },
+    "security": [
+        {
+            "bearer": []
+        }
+    ]
+}

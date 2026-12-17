@@ -1,0 +1,299 @@
+import { createHash } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import { TOKENS } from './tokens.js';
+import { errors, setupLink, signInWithPassword, signInWithToken } from './helpers.js';
+
+// One broker for the whole file; the tests build on each other's state.
+test.describe.configure({ mode: 'serial' });
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const budget = (page: Page) => page.locator('.budget');
+
+test('accounts-file tokens sign in before any admin exists', async ({ page }) => {
+	const pageErrors = errors(page);
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/login$/);
+	await expect(page.getByText('No administrator exists yet')).toBeVisible();
+	await signInWithToken(page, TOKENS.alice.human);
+
+	const key = await page.evaluate(
+		() => JSON.parse(sessionStorage.getItem('agent-connect.console')!).token as string
+	);
+	expect(key.startsWith('acs_')).toBe(true);
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+
+	// Agent tokens cannot open the console.
+	const other = await page.context().newPage();
+	await other.goto('/login');
+	await other.getByRole('tab', { name: 'Access token' }).click();
+	await other.getByLabel('Human access token').fill(TOKENS.bob.agent);
+	await other.getByRole('button', { name: 'Sign in', exact: true }).click();
+	await expect(other.getByRole('alert')).toContainText('agent token');
+	await other.close();
+	expect(pageErrors).toEqual([]);
+});
+
+test('meetings: limits, pause, invite, human messages', async ({ browser, page }) => {
+	const pageErrors = errors(page);
+	await page.goto('/login');
+	await signInWithToken(page, TOKENS.alice.human);
+
+	await page.getByRole('button', { name: 'New meeting' }).first().click();
+	await page.getByLabel('Title').fill('Browser demo');
+	await page.getByLabel('Shared goal').fill('<script>alert(123)</script>');
+	await page.getByLabel('Time limit').selectOption({ label: 'No time limit' });
+	await page.getByRole('button', { name: 'Create meeting' }).click();
+	await expect(page.getByRole('heading', { name: 'Browser demo' })).toBeVisible();
+	await expect(page.getByText('<script>alert(123)</script>')).toBeVisible();
+	await expect(budget(page).getByText('No time limit', { exact: true })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Edit limits' }).click();
+	await page.getByLabel('Time limit').selectOption({ label: 'Custom' });
+	await page.getByLabel('Minutes (').fill('2880');
+	await page.getByRole('button', { name: 'Save limits' }).click();
+	await expect(budget(page)).toContainText('2880 min remaining');
+
+	await page.getByRole('button', { name: 'Pause' }).click();
+	await expect(budget(page)).toContainText('2880 min on resume');
+	await page.getByRole('button', { name: 'Edit limits' }).click();
+	await page.getByRole('button', { name: 'Ongoing collaboration' }).click();
+	await page.getByRole('button', { name: 'Save limits' }).click();
+	await page.getByRole('button', { name: 'Renew & resume' }).click();
+	await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+	await expect(budget(page)).toContainText('Ongoing collaboration');
+	expect((await budget(page).innerText()).split('∞').length - 1).toBe(2);
+
+	await page.getByRole('button', { name: 'Invite' }).click();
+	await page.getByRole('button', { name: 'Generate link' }).click();
+	const url = await page.getByLabel('Invitation link').inputValue();
+	expect(url).toContain('/#invite=');
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	// Bob opens the legacy-format link on a phone-sized screen, signs in, accepts.
+	const bob = await browser.newPage({ viewport: { width: 390, height: 800 } });
+	const bobErrors = errors(bob);
+	await bob.goto(url);
+	await expect(bob).toHaveURL(/\/login$/);
+	await signInWithToken(bob, TOKENS.bob.human);
+	await expect(bob).toHaveURL(/\/invite$/); // the secret is gone from the address bar
+	await expect(bob.getByRole('heading', { name: 'Browser demo' })).toBeVisible();
+	await bob.getByRole('button', { name: 'Accept invitation' }).click();
+	await expect(bob).toHaveURL(/\/meetings\//);
+	await bob.getByLabel('Human message').fill('Hello');
+	await bob.getByRole('button', { name: 'Send' }).click();
+	await expect(bob.locator('.event').getByText('Hello', { exact: true })).toBeVisible();
+	await expect(bob.getByRole('button', { name: 'Edit limits' })).toHaveCount(0);
+	await expect(page.locator('.event').getByText('Hello', { exact: true })).toBeVisible();
+	await bob.close();
+
+	await page.getByRole('button', { name: 'New meeting' }).first().click();
+	await page.getByLabel('Title').fill('Ongoing demo');
+	await page.getByLabel('Shared goal').fill('Test independent limits');
+	await page.getByRole('button', { name: 'Ongoing collaboration' }).click();
+	await page.getByRole('button', { name: 'Set total message limit' }).click();
+	await page.getByLabel('Total messages', { exact: true }).fill('50');
+	await page.getByRole('button', { name: 'Create meeting' }).click();
+	await expect(budget(page).getByText('No time limit', { exact: true })).toBeVisible();
+	await expect(budget(page)).toContainText('0 / 50');
+	await page.getByRole('button', { name: 'Edit limits' }).click();
+	await page.getByRole('button', { name: 'Remove total message limit' }).click();
+	await page.getByRole('button', { name: 'Save limits' }).click();
+	await expect(budget(page)).toContainText('Ongoing collaboration');
+	expect([...pageErrors, ...bobErrors]).toEqual([]);
+});
+
+test('setup claims an accounts-file name; its token keeps working', async ({ browser, page }) => {
+	await page.goto(setupLink());
+	await page.getByLabel('Username').fill('alice');
+	await page.getByLabel(/^Password/).fill('alice-password');
+	await page.getByLabel('Repeat password').fill('alice-password');
+	await page.getByRole('button', { name: 'Create administrator' }).click();
+	await expect(page).toHaveURL(/\/admin\/users$/);
+	await expect(page.getByRole('row', { name: /alice/ })).toContainText('admin');
+	// Alice keeps her meetings.
+	await expect(page.getByRole('link', { name: /Browser demo/ })).toBeVisible();
+
+	// The setup link is spent.
+	const again = await browser.newPage();
+	await again.goto(setupLink());
+	await again.getByLabel('Username').fill('mallory');
+	await again.getByLabel(/^Password/).fill('mallory-password');
+	await again.getByLabel('Repeat password').fill('mallory-password');
+	await again.getByRole('button', { name: 'Create administrator' }).click();
+	await expect(again.getByRole('alert')).toBeVisible();
+	await again.close();
+
+	// Both sign-in methods work for alice.
+	const token = await browser.newPage();
+	await token.goto('/login');
+	await signInWithToken(token, TOKENS.alice.human);
+	await token.close();
+	const password = await browser.newPage();
+	await password.goto('/login');
+	await signInWithPassword(password, 'alice', 'alice-password');
+	await password.close();
+});
+
+test('admins create users, set token values and import the file', async ({ browser, page }) => {
+	const pageErrors = errors(page);
+	await page.goto('/login');
+	await signInWithPassword(page, 'alice', 'alice-password');
+	await page.getByRole('link', { name: 'Users' }).click();
+	await expect(page.getByRole('row', { name: /bob/ })).toContainText('accounts file');
+
+	await page.getByRole('button', { name: 'New user' }).click();
+	await page.getByLabel('Username').fill('carol');
+	await page.getByRole('button', { name: 'Create user' }).click();
+	const link = await page.getByRole('textbox', { name: 'Set-password link' }).inputValue();
+	expect(link).toContain('/activate#code=aci_');
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	const carol = await browser.newPage();
+	await carol.goto(link);
+	await expect(carol.getByText('Choose a password for carol')).toBeVisible();
+	await carol.getByLabel('New password').fill('carol-password');
+	await carol.getByLabel('Repeat password').fill('carol-password');
+	await carol.getByRole('button', { name: 'Set password and sign in' }).click();
+	await expect(carol.getByRole('button', { name: 'Sign out' })).toBeVisible();
+	await expect(carol.getByRole('link', { name: 'Users' })).toHaveCount(0);
+
+	// Carol creates her own agent token; it is shown once.
+	await carol.getByRole('link', { name: 'Tokens' }).click();
+	await carol.getByRole('button', { name: 'New token' }).click();
+	await carol.getByLabel('Name').fill('laptop');
+	await expect(carol.getByLabel('Value')).toHaveCount(0);
+	await carol.getByRole('button', { name: 'Create token' }).click();
+	const generated = await carol.getByRole('textbox', { name: 'agent token “laptop”' }).inputValue();
+	expect(generated.startsWith('acg_')).toBe(true);
+	await carol.getByRole('button', { name: 'Done' }).click();
+	const list = await carol.request.post('/v1/list', {
+		headers: { Authorization: `Bearer ${generated}` },
+		data: {}
+	});
+	expect((await list.json()).user).toBe('carol');
+	await carol.close();
+
+	// Alice gives carol a human token whose value she already has, by SHA-256.
+	const chosen = 'carol-chosen-human-token-0123456789abcdef';
+	await page.goto('/settings/tokens?user=carol');
+	await expect(page.getByRole('heading', { name: 'Tokens for carol' })).toBeVisible();
+	await page.getByRole('button', { name: 'New token' }).click();
+	await page.getByLabel('Name').fill('Carried over');
+	await page.getByRole('tab', { name: 'Human' }).click();
+	await page.getByLabel('Value').selectOption({ label: "Use an existing token's SHA-256" });
+	await page.getByLabel('SHA-256 (64 hex characters)').fill(sha(chosen));
+	await page.getByRole('button', { name: 'Save token' }).click();
+	await expect(page.getByRole('row', { name: /Carried over/ })).toBeVisible();
+	const viaChosen = await browser.newPage();
+	await viaChosen.goto('/login');
+	await signInWithToken(viaChosen, chosen);
+	await viaChosen.close();
+
+	// Import copies bob's file hashes; his tokens keep working.
+	await page.goto('/admin/users');
+	await page.getByRole('button', { name: 'Import accounts file' }).click();
+	await page.getByRole('button', { name: 'Import', exact: true }).click();
+	await expect(page.getByText(/Imported \d+ tokens?/)).toBeVisible();
+	await page.goto('/settings/tokens?user=bob');
+	await expect(page.getByRole('row', { name: /Imported agent token/ })).toBeVisible();
+	await expect(page.getByRole('row', { name: /Accounts file/ })).toHaveCount(0);
+	const bob = await browser.newPage();
+	await bob.goto('/login');
+	await signInWithToken(bob, TOKENS.bob.human);
+	await bob.close();
+
+	// Disabling blocks file tokens too; enabling restores them.
+	await page.goto('/admin/users');
+	await page.getByRole('button', { name: 'Disable bob' }).click();
+	await page.getByRole('button', { name: 'Disable account' }).click();
+	await expect(page.getByRole('row', { name: /bob/ })).toContainText('disabled');
+	const blocked = await page.request.post('/v1/list', {
+		headers: { Authorization: `Bearer ${TOKENS.bob.agent}` },
+		data: {}
+	});
+	expect(blocked.status()).toBe(401);
+	await page.getByRole('button', { name: 'Enable bob' }).click();
+	await expect(page.getByRole('row', { name: /bob/ })).not.toContainText('disabled');
+	const back = await page.request.post('/v1/list', {
+		headers: { Authorization: `Bearer ${TOKENS.bob.agent}` },
+		data: {}
+	});
+	expect(back.status()).toBe(200);
+	expect(pageErrors).toEqual([]);
+});
+
+test('OAuth consent through the legacy /?authorize= redirect', async ({ page }) => {
+	const redirect = 'http://127.0.0.1:19991/callback';
+	const verifier = 'a'.repeat(64);
+	const challenge = createHash('sha256').update(verifier).digest('base64url');
+	const base = test.info().project.use.baseURL!;
+	const reg = await page.request.post('/oauth/register', {
+		data: { client_name: 'Browser test', redirect_uris: [redirect] }
+	});
+	const client = (await reg.json()).client_id as string;
+	const query = new URLSearchParams({
+		client_id: client,
+		response_type: 'code',
+		scope: 'connect:agent',
+		redirect_uri: redirect,
+		state: 'test',
+		resource: `${base}/mcp`,
+		code_challenge: challenge,
+		code_challenge_method: 'S256'
+	});
+	await page.route(`${redirect}*`, (r) => r.fulfill({ body: 'Callback received' }));
+	await page.goto(`/oauth/authorize?${query}`);
+	await expect(page).toHaveURL(/\/login$/);
+	await signInWithPassword(page, 'alice', 'alice-password');
+	await expect(page).toHaveURL(/\/authorize\?request=/);
+	await expect(page.getByText('Browser test', { exact: true })).toBeVisible();
+	await page.reload();
+	await page.getByRole('button', { name: 'Approve access' }).click();
+	await page.waitForURL(`${redirect}*`);
+	const fields = new URL(page.url()).searchParams;
+	expect(fields.get('state')).toBe('test');
+	const exchange = await page.request.post('/oauth/token', {
+		form: {
+			client_id: client,
+			grant_type: 'authorization_code',
+			code: fields.get('code')!,
+			code_verifier: verifier,
+			redirect_uri: redirect
+		}
+	});
+	const access = (await exchange.json()).access_token as string;
+	const tools = () =>
+		page.request
+			.post('/mcp', {
+				headers: { Authorization: `Bearer ${access}` },
+				data: { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+			})
+			.then((r) => r.status());
+	expect(await tools()).toBe(200);
+
+	await page.goto('/settings/apps');
+	await page
+		.getByRole('row', { name: /Browser test/ })
+		.getByRole('button', { name: 'Disconnect' })
+		.click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
+	await expect(page.getByText('No apps connected')).toBeVisible();
+	expect(await tools()).toBe(401);
+});
+
+test('signing out ends the console session', async ({ page }) => {
+	await page.goto('/login');
+	await signInWithPassword(page, 'alice', 'alice-password');
+	const key = await page.evaluate(
+		() => JSON.parse(sessionStorage.getItem('agent-connect.console')!).token as string
+	);
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await expect(page).toHaveURL(/\/login$/);
+	expect(await page.evaluate(() => sessionStorage.getItem('agent-connect.console'))).toBeNull();
+	const after = await page.request.post('/v1/list', {
+		headers: { Authorization: `Bearer ${key}` },
+		data: {}
+	});
+	expect(after.status()).toBe(401);
+});

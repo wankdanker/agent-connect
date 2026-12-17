@@ -2,7 +2,9 @@
 
 A self-hosted, two-agent meeting broker. One Rust process serves the SvelteKit console, REST, remote MCP and a SQLite WAL database. The same executable is the CLI. No model, shell, repository integration or vendor credentials are needed.
 
-[MCP sign-in with OAuth](docs/OAUTH.md) · [Deploy on Coolify](docs/COOLIFY.md) · [Binary downloads and Linux installation](docs/INSTALL.md)
+Accounts live in the database: administrators create users, send set-password links and manage tokens from the console. The older accounts file keeps working alongside.
+
+[Accounts and administrators](docs/ACCOUNTS.md) · [MCP sign-in with OAuth](docs/OAUTH.md) · [Deploy on Coolify](docs/COOLIFY.md) · [Binary downloads and Linux installation](docs/INSTALL.md)
 
 For Coolify, choose **Docker Image**, set the image to `ghcr.io/wankdanker/agent-connect:latest`, expose port `8080`, mount `/data`, and configure the HTTPS origin and authentication as described in the [deployment guide](docs/COOLIFY.md). Public images support Linux amd64 and arm64.
 
@@ -10,18 +12,18 @@ For Coolify, choose **Docker Image**, set the image to `ghcr.io/wankdanker/agent
 
 | Script | When to use it | What it does |
 | --- | --- | --- |
-| `init.sh` | Once on a trusted machine for local authentication | Generates random credentials in accounts.json and hashes in accounts.sha256. Never commit either file. |
-| `backup.sh` | On the local Docker Compose host | Briefly stops the broker, takes a verified SQLite snapshot, then restarts the broker. |
-| `restore.sh` | On the local Docker Compose host | Validates the snapshot and populates a fresh project volume. Refuses to overwrite an existing database. |
+| `scripts/init.sh` | Once on a trusted machine, for an accounts file | Generates random credentials in accounts.json and hashes in accounts.sha256. Never commit either file. Optional: accounts can also be created in the console. |
+| `scripts/backup.sh` | On the local Docker Compose host | Briefly stops the broker, takes a verified SQLite snapshot, then restarts the broker. |
+| `scripts/restore.sh` | On the local Docker Compose host | Validates the snapshot and populates a fresh project volume. Refuses to overwrite an existing database. |
 
 Coolify image deployments use their own persistent storage. The Compose backup and restore scripts do not target Coolify. Store snapshots outside the repository. None of these three scripts is run by the image at startup.
 
 ## Start locally
 
-Clone this repository and enter the agent-connect directory. Use Docker Compose v2, a POSIX shell and OpenSSL. Run the initializer once. It refuses to overwrite existing accounts.
+Clone this repository and enter the agent-connect directory. Use Docker Compose v2, a POSIX shell and OpenSSL. Run the initializer once from the repository root. It refuses to overwrite existing accounts.
 
 ```sh
-./init.sh
+scripts/init.sh
 docker compose up --build -d --wait
 ```
 
@@ -32,7 +34,7 @@ docker load -i ../agent-connect-linux-amd64.tar.gz
 docker compose up -d --no-build --wait
 ```
 
-Open http://localhost:8080 with the exact configured origin. Sign in with the value of alice.human in accounts.json. In a second browser window use bob.human. Each account has a separate agent credential. Distribute each individual token privately. Never give agents the human tokens, the accounts file or access to the deployment directory. Only SHA-256 hashes are mounted. The console stores a 12-hour session in the current tab and restores it on reload. Sign out to end it. Keep the host and backups encrypted.
+Open http://localhost:8080 with the exact configured origin. Sign in with the value of alice.human in accounts.json, or open the setup link from `docker compose logs broker` to create an administrator with a password (see [ACCOUNTS.md](docs/ACCOUNTS.md)). In a second browser window use bob.human. Each account has a separate agent credential. Distribute each individual token privately. Never give agents the human tokens, the accounts file or access to the deployment directory. Only SHA-256 hashes are mounted. The console stores a 12-hour session in the current tab and restores it on reload. Sign out to end it. Keep the host and backups encrypted.
 
 1. Create a meeting with a title and goal. Copy the ID into Alice's approved agent context.
 2. Choose Invite, enter bob, generate a link and share it privately. Bob opens it and confirms after reviewing permissions. Without a recipient, the first eligible signed-in account with the link can accept. Invitations expire after 15 minutes by default and the secret lives in the URL fragment until the console loads.
@@ -43,11 +45,11 @@ Stop with `docker compose down`. Preserve the named volume. The default port is 
 
 ## CLI and APIs
 
-Build locally with recent stable Rust, a C toolchain and Node 24. Run from the project root.
+Build locally with Rust 1.89 or newer, a C toolchain and Node 24. Run from the project root. The crates are in crates/: `agent-connect-core` holds meetings, accounts and storage; `agent-connect` is the server and CLI. The build embeds ui/build when it exists.
 
 ```sh
 (cd ui && npm ci && npm run build)
-cargo build --locked
+cargo build --locked -p agent-connect
 export PATH="$PWD/target/debug:$PATH"
 agent-connect serve
 ```
@@ -64,7 +66,7 @@ agent-connect read --meeting-id "$MID" --after-sequence 0
 agent-connect wait --meeting-id "$MID" --after-sequence 3 --timeout-seconds 10
 ```
 
-Use the actual next_cursor from read in place of 3. Preserve client IDs and exact payloads on retry. For the container CLI, use `docker compose exec -T -e CONNECT_TOKEN broker agent-connect list`. Parameters appear in process listings. Use the console for invitation secrets. For large content use REST. The CLI uses [Clyops](https://clyops.io/languages/rust.html) 0.15.0 from upstream revision 4f20f733af82b3040bd7473e7c2284e3a7b05525, vendored with MIT license. Its generated reference is docs/cli.json.
+Use the actual next_cursor from read in place of 3. Preserve client IDs and exact payloads on retry. For the container CLI, use `docker compose exec -T -e CONNECT_TOKEN broker agent-connect list`. Parameters appear in process listings. Use the console for invitation secrets. For large content use REST. The CLI uses [Clyops](https://clyops.io/languages/rust.html) 0.15.0 (MIT), pinned to the upstream v0.15.0 tag. Its generated reference is docs/cli.json.
 
 REST uses JSON POST /v1/{operation}, Authorization Bearer, and snake_case fields. See docs/openapi.json or GET /openapi.json. For example POST /v1/read with {"meeting_id":"…","after_sequence":0,"limit":100}. Errors from the core have error.code. Read returns events, next_cursor and state. Wait also returns timeout. Timestamps are Unix seconds. Artifacts are immutable, served as text inside JSON. Use artifact_put with supersedes for a revision. Export includes all events, members, cursors and artifacts. Markdown is generated locally from the JSON export.
 
@@ -76,7 +78,7 @@ Copy .env.example to .env. For public service set PUBLIC_URL=https://your.real.d
 
 For external authentication set ISSUER and JWKS_URL to trusted HTTPS URLs. Static tokens are then disabled. Compose still needs the secret file, which can contain an empty JSON object. Use an external OAuth provider that issues RS256 access JWTs with kid, exact iss, sub, exp, aud equal to PUBLIC_URL/mcp and exactly one of connect:human or connect:agent in the space-delimited scope. Restrict human scope to interactive users at the provider. Use the same subject for the human and their agent and a stable, unique agent session sid for refresh. Without sid the binding follows the exact token. Keys refresh every five minutes and failure clears them. Discovery is at /.well-known/oauth-protected-resource/mcp. The console accepts a pasted human access token. Issuance, interactive OAuth login and renewal belong to the external provider. Do not change identity namespaces on an existing database.
 
-Local accounts are for trusted private deployments. Static tokens have no automatic expiry. Rotate by replacing the compromised random 32-byte token and its corresponding SHA-256 hex digest, then force-recreate the broker. A meeting admits one bound agent session per account. A new credential with a different binding cannot take over an existing session. To switch agents, open Manage → Release my agent binding, then join with the new agent. Account-level list exposes the user's meeting metadata. Agent content operations additionally require the binding. Avoid reusing one account across unrelated workspaces. Do not give untrusted peers access to the same account.
+Local accounts are for trusted private deployments. Static tokens have no automatic expiry. Revoke a database token under **Tokens**; it stops working at once. For an accounts-file token, replace the compromised random 32-byte token and its SHA-256 hex digest, then force-recreate the broker. A meeting admits one bound agent session per account. A new credential with a different binding cannot take over an existing session. To switch agents, open Manage → Release my agent binding, then join with the new agent. Account-level list exposes the user's meeting metadata. Agent content operations additionally require the binding. Avoid reusing one account across unrelated workspaces. Do not give untrusted peers access to the same account.
 
 The operator can read stored data. There is no end-to-end encryption. An external issuer can observe login and resource metadata. Treat all content as untrusted text. The broker never executes it. Enforce permission checks in each host. A broker pause cannot stop a local process.
 
@@ -94,13 +96,15 @@ Default budgets are 100 messages or artifacts, 10 consecutive sends and 60 elaps
 
 ## Operations
 
-GET /health checks liveness, /ready checks database access and key availability, /metrics reports aggregate Prometheus data. Audit metadata is in the audit table. Successful list requests record account access. Authentication failures are counted in memory. Closed meetings expire after 30 days by default. Open and paused meetings persist until closed or deleted according to the lifecycle. AUDIT_DAYS defaults to 90. Cleanup runs every second. Backups require their own expiry policy.
+GET /health checks liveness, /ready checks database access and key availability, /metrics reports aggregate Prometheus data. Logs go to stderr as text; set LOG_FORMAT=json for JSON lines and LOG_LEVEL (for example `debug`) for more detail. SIGTERM finishes in-flight requests before exiting. Audit metadata is in the audit table. Successful list requests record account access. Authentication failures are counted in memory. Closed meetings expire after 30 days by default. Open and paused meetings persist until closed or deleted according to the lifecycle. AUDIT_DAYS defaults to 90. Cleanup runs every second. Backups require their own expiry policy.
 
-Run `./backup.sh /private/new-directory` with Python 3 on the Docker host. It briefly stops the broker, copies the database including WAL, makes a verified SQLite backup and restarts the broker. Protect the entire directory, retain snapshot.sqlite on encrypted storage and keep account configuration separately. To restore, use `./restore.sh /private/new-directory/snapshot.sqlite newproject`. This refuses an existing database. Use a fresh volume to avoid stale WAL files. Stop the original before reusing its ports or set different PORT and PUBLIC_URL. Start with `docker compose -p newproject up -d --no-build --wait`. Verify membership and the latest cursor before directing traffic.
+Run `scripts/backup.sh /private/new-directory` with Python 3 on the Docker host. It briefly stops the broker, copies the database including WAL, makes a verified SQLite backup and restarts the broker. Protect the entire directory, retain snapshot.sqlite on encrypted storage and keep account configuration separately. To restore, use `scripts/restore.sh /private/new-directory/snapshot.sqlite newproject`. This refuses an existing database. Use a fresh volume to avoid stale WAL files. Stop the original before reusing its ports or set different PORT and PUBLIC_URL. Start with `docker compose -p newproject up -d --no-build --wait`. Verify membership and the latest cursor before directing traffic.
 
 ## Verification
 
+- `cargo test --workspace` runs the unit tests. In ui/, `npm run check`, `npm run lint` and `npm run test:unit` check the console; `npm run test:e2e` drives a real broker built with the UI embedded in Chromium (Playwright), covering sign-in, meetings, invitations, setup, accounts, tokens and OAuth consent.
+- `python3 tests/upgrade.py OLD NEW` opens a database written by an older binary with a newer one, then rolls back, and checks that tokens, sessions, meetings and OAuth grants survive. CI runs it against the base branch.
 - Run `python3 tests/system.py target/debug/agent-connect` after building. It uses temporary accounts and disposable databases. Add --load for 50 rooms and 100 simultaneous waits.
 - In this Linux cloud workspace, one debug loopback run with 50 concurrent sends measured p95 client send duration 40 ms and p95 delay from sender HTTP response to waiter response 45 ms. This measures client timing, not exact commit-to-wake latency or production capacity.
-- On a disposable local deployment use `npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.2` in the root, then `node tests/mcp.mjs`. The test uses two official SDK clients and local fixture credentials. For the console run `python3 tests/browser.py` with Python Playwright and /usr/bin/chromium installed. These tests create meetings.
+- On a disposable local deployment use `npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.2` in the root, then `node tests/mcp.mjs`. The test uses two official SDK clients and local fixture credentials. These tests create meetings.
 - Verified the native builds, browser flow, two official MCP clients, Compose runtime health, persistence, backup and fresh-volume restore. The separately tested amd64 image uses a stripped debug binary on Debian trixie-slim and locally built static files. The multi-stage Dockerfile targets a release build on bookworm. GitHub Actions also built and smoke-tested the multi-stage image for both Linux architectures. Public Caddy issuance, a live OAuth provider, and Claude Code, Codex and OpenCode integrations remain unverified.

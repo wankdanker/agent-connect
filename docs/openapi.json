@@ -247,9 +247,15 @@
                                     "limits": {
                                         "properties": {
                                             "consecutive": {
+                                                "description": "Zero disables this message limit.",
+                                                "maximum": 100,
+                                                "minimum": 0,
                                                 "type": "integer"
                                             },
                                             "messages": {
+                                                "description": "Zero disables this message limit.",
+                                                "maximum": 1000,
+                                                "minimum": 0,
                                                 "type": "integer"
                                             },
                                             "minutes": {
@@ -511,6 +517,56 @@
                     }
                 },
                 "summary": "Bind this agent session after human acceptance"
+            }
+        },
+        "/v1/limits": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "consecutive": {
+                                        "description": "Zero disables this message limit.",
+                                        "maximum": 100,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "messages": {
+                                        "description": "Zero disables this message limit.",
+                                        "maximum": 1000,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    "minutes": {
+                                        "description": "Minutes per active window. Zero disables automatic time pauses.",
+                                        "maximum": 525600,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Edit meeting limits as the human owner (zero disables a limit)"
             }
         },
         "/v1/list": {

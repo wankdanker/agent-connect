@@ -34,6 +34,15 @@ fn deadline(start: i64, minutes: i64) -> V {
     }
 }
 
+fn message_budget_exhausted(room: &V) -> bool {
+    [("used", "max_messages"), ("streak", "max_consecutive")]
+        .iter()
+        .any(|&(count, key)| {
+            let cap = room[key].as_i64().unwrap();
+            cap > 0 && room[count].as_i64().unwrap() >= cap
+        })
+}
+
 fn rows(db: &Db, sql: &str, p: impl Params) -> Result<Vec<V>> {
     Ok(db
         .prepare(sql)?
@@ -158,7 +167,7 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
         let m = id();
         let l = &v["limits"];
         let minutes = number(l, "minutes", 60, 0, MAX_MINUTES)?;
-        let mut r = json!({"meeting_id":m,"title":string(v,"title",160)?,"goal":string(v,"goal",4096)?,"owner":u,"state":"OPEN","sequence":0,"created_at":t,"retention_days":number(l,"retention_days",30,1,365)?,"max_messages":number(l,"messages",100,1,1000)?,"max_consecutive":number(l,"consecutive",10,1,100)?,"minutes":minutes,"deadline":deadline(t,minutes),"used":0,"streak":0});
+        let mut r = json!({"meeting_id":m,"title":string(v,"title",160)?,"goal":string(v,"goal",4096)?,"owner":u,"state":"OPEN","sequence":0,"created_at":t,"retention_days":number(l,"retention_days",30,1,365)?,"max_messages":number(l,"messages",100,0,1000)?,"max_consecutive":number(l,"consecutive",10,0,100)?,"minutes":minutes,"deadline":deadline(t,minutes),"used":0,"streak":0});
         db.execute("INSERT INTO rooms VALUES(?,?)", params![m, r])?;
         let p = member(db, &m, u, "owner", if a.human { None } else { Some(b) })?;
         append(
@@ -450,7 +459,7 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
             r["last"] = json!(s)
         }
         let e = append(db, &mut r, s, u, kind, label, Some((key, &digest)), &extra)?;
-        if !human && (r["used"] == r["max_messages"] || r["streak"] == r["max_consecutive"]) {
+        if !human && message_budget_exhausted(&r) {
             r["state"] = json!("PAUSED");
             append(
                 db,
@@ -523,29 +532,58 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
         "cancel_invites" if a.human => {
             db.execute("DELETE FROM invites WHERE room=?", [m])?;
         }
-        "duration" if a.human => {
-            let minutes = number(v, "minutes", -1, 0, MAX_MINUTES)?;
-            r["minutes"] = json!(minutes);
-            let paused = r["state"] == "PAUSED";
-            r["deadline"] = if paused {
-                V::Null
-            } else {
-                deadline(t, minutes)
-            };
-            let description = if minutes == 0 {
-                "Time limit removed".to_string()
-            } else if paused {
-                format!("Time limit set to {minutes} minutes on resume")
-            } else {
-                format!("Time limit set to {minutes} minutes from now")
-            };
+        "duration" | "limits" if a.human => {
+            let mut changes = Vec::new();
+            if op == "duration" || v.get("minutes").is_some() {
+                let minutes = number(v, "minutes", -1, 0, MAX_MINUTES)?;
+                r["minutes"] = json!(minutes);
+                let paused = r["state"] == "PAUSED";
+                r["deadline"] = if paused {
+                    V::Null
+                } else {
+                    deadline(t, minutes)
+                };
+                changes.push(if minutes == 0 {
+                    "Time limit removed".to_string()
+                } else if paused {
+                    format!("Time limit set to {minutes} minutes on resume")
+                } else {
+                    format!("Time limit set to {minutes} minutes from now")
+                });
+            }
+            if op == "limits" {
+                for (field, key, max, label) in [
+                    ("messages", "max_messages", 1000, "Total message limit"),
+                    (
+                        "consecutive",
+                        "max_consecutive",
+                        100,
+                        "Consecutive message limit",
+                    ),
+                ] {
+                    if v.get(field).is_some() {
+                        let cap = number(v, field, -1, 0, max)?;
+                        r[key] = json!(cap);
+                        changes.push(if cap == 0 {
+                            format!("{label} removed")
+                        } else {
+                            format!("{label} set to {cap}")
+                        });
+                    }
+                }
+            }
+            ensure!(!changes.is_empty(), "invalid_input");
+            if r["state"] == "OPEN" && message_budget_exhausted(&r) {
+                r["state"] = json!("PAUSED");
+                changes.push("Meeting paused because a limit has already been reached".into());
+            }
             append(
                 db,
                 &mut r,
                 s,
                 u,
                 op,
-                &description,
+                &changes.join(". "),
                 None,
                 &json!({"human":true}),
             )?;

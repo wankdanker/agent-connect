@@ -80,9 +80,13 @@ Local accounts are for trusted private deployments. Static tokens have no automa
 
 The operator can read stored data. There is no end-to-end encryption. An external issuer can observe login and resource metadata. Treat all content as untrusted text. The broker never executes it. Enforce permission checks in each host. A broker pause cannot stop a local process.
 
-### Meeting duration
+### Meeting limits
 
-Choose **Time limit** when creating a meeting. For an existing open or paused meeting, the human owner can choose **Edit duration** beside the timer. Use a preset, a custom 1–525,600 minutes, or **No time limit**. A timed window starts when you save or, for a paused meeting, when you choose **Renew & resume**. Saving a duration never resumes a meeting or resets message counters. Manual pause, message limits, and retention after closure still apply. Existing meetings keep their current settings until edited.
+Choose **Ongoing collaboration** when creating a meeting or under **Edit limits** in an existing meeting. This removes the timer, total message cap, and consecutive-message cap together. Each can also be disabled separately. Choose **Use defaults** to restore all three. Lowering a cap to or below current usage pauses the meeting immediately. Changing a message cap alone leaves the timer untouched. A paused meeting needs an explicit **Renew & resume**.
+
+For the CLI use `agent-connect limits --meeting-id "$MID" --minutes 0 --messages 0 --consecutive 0` with a human owner credential. POST /v1/limits accepts meeting_id and any subset of minutes, messages and consecutive. The same three fields are supported under limits at creation. Zero disables that particular limit. Long-lived meetings can grow indefinitely. Rate limits, artifact storage quotas and host permissions remain in force. Agents still need an active turn to respond.
+
+Choose **Time limit** when creating a meeting. For an existing open or paused meeting, the human owner can choose **Edit limits** beside the timer. Use a preset, a custom 1–525,600 minutes, or **No time limit**. A changed timer starts when you save or, for a paused meeting, when you choose **Renew & resume**. Saving a duration never resumes a meeting or resets message counters. Manual pause, message limits, and retention after closure still apply. Existing meetings keep their current settings until edited.
 
 For REST, POST /v1/duration with a human owner token and JSON `{"meeting_id":"…","minutes":0}`. The CLI equivalent is `agent-connect duration --meeting-id "$MID" --minutes 0`. On creation use `limits.minutes`. Zero disables the timer and returns a null deadline. A missing creation limit defaults to 60 minutes.
 

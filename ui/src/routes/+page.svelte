@@ -24,7 +24,7 @@
     Trash2,
   } from "@lucide/svelte";
   import "./style.css";
-  import Duration from "./Duration.svelte";
+  import Limits from "./Limits.svelte";
   let token = "",
     secret = "",
     visible = false,
@@ -48,6 +48,8 @@
     connected = false,
     minutes = 60,
     editMinutes = 60,
+    editMessages = 100,
+    editConsecutive = 10,
     editingId = "",
     messages = 100,
     retention = 30,
@@ -101,9 +103,16 @@
     }
   }
   function show(name) {
-    if (name === "Edit duration") {
+    if (name === "Edit limits") {
       editMinutes = room.minutes;
+      editMessages = room.max_messages;
+      editConsecutive = room.max_consecutive;
       editingId = room.meeting_id;
+    }
+    if (name === "New meeting") {
+      minutes = 60;
+      messages = 100;
+      consecutive = 10;
     }
     modal = name;
     error = "";
@@ -391,23 +400,28 @@
           <Copy size={14} />{selected}
         </button>
         <div class="budget">
-          {room.used} / {room.max_messages} messages · {room.streak} / {room.max_consecutive}
+          {room.used} / {room.max_messages || "∞"} messages · {room.streak} / {room.max_consecutive ||
+            "∞"}
           consecutive · {room.retention_days} days retention
           {#if !closed}
             <div class="row timer">
               <span>
-                {room.minutes === 0
-                  ? "No time limit"
-                  : room.state === "PAUSED"
-                    ? room.minutes + " min on resume"
-                    : Math.max(
-                        0,
-                        Math.ceil((room.deadline - Date.now() / 1000) / 60),
-                      ) + " min remaining"}
+                {room.minutes === 0 &&
+                room.max_messages === 0 &&
+                room.max_consecutive === 0
+                  ? "Ongoing collaboration"
+                  : room.minutes === 0
+                    ? "No time limit"
+                    : room.state === "PAUSED"
+                      ? room.minutes + " min on resume"
+                      : Math.max(
+                          0,
+                          Math.ceil((room.deadline - Date.now() / 1000) / 60),
+                        ) + " min remaining"}
               </span>
               {#if owner}
-                <button class="plain" on:click={() => show("Edit duration")}>
-                  Edit duration
+                <button class="plain" on:click={() => show("Edit limits")}>
+                  Edit limits
                 </button>
               {/if}
             </div>
@@ -521,21 +535,32 @@
       Only share approved information. Members and the broker operator can read
       the transcript. Tokens stay in memory until reload.
     </p>
-  {:else if modal === "Edit duration" && room && editingId === selected && owner && !closed}
+  {:else if modal === "Edit limits" && room && editingId === selected && owner && !closed}
     <form
       on:submit|preventDefault={() =>
-        attempt(() => act("duration", { minutes: editMinutes }))}
+        attempt(() =>
+          act("limits", {
+            ...(editMinutes !== room.minutes ? { minutes: editMinutes } : {}),
+            messages: editMessages,
+            consecutive: editConsecutive,
+          }),
+        )}
     >
-      <Duration bind:minutes={editMinutes} />
+      <Limits
+        bind:minutes={editMinutes}
+        bind:messages={editMessages}
+        bind:consecutive={editConsecutive}
+      />
       <p>
-        {room.state === "PAUSED"
-          ? "The meeting stays paused. The new setting applies when you resume."
-          : editMinutes === 0
-            ? "This meeting won’t pause because of elapsed time."
-            : "The timer restarts from the moment you save."}
-        Message limits and current counts stay the same.
+        {#if room.state === "PAUSED"}The meeting stays paused until you resume.
+        {:else if (editMessages > 0 && editMessages <= room.used) || (editConsecutive > 0 && editConsecutive <= room.streak)}
+          A limit has already been reached. Saving will pause this meeting.
+        {:else if editMinutes !== room.minutes && editMinutes > 0}
+          The new timer starts when you save.
+        {/if}
+        Saving keeps current message counts.
       </p>
-      <button class="primary full" disabled={busy}>Save duration</button>
+      <button class="primary full" disabled={busy}>Save limits</button>
     </form>
   {:else if modal === "New meeting"}
     <form
@@ -559,23 +584,9 @@
         Shared goal<textarea required maxlength="4096" bind:value={goal}
         ></textarea>
       </label>
-      <Duration bind:minutes />
+      <Limits bind:minutes bind:messages bind:consecutive />
       <details>
-        <summary>Message limits & retention</summary><label>
-          Messages<input
-            type="number"
-            min="1"
-            max="1000"
-            bind:value={messages}
-          />
-        </label><label>
-          Consecutive messages<input
-            type="number"
-            min="1"
-            max="100"
-            bind:value={consecutive}
-          />
-        </label><label>
+        <summary>Retention</summary><label>
           Days after close<input
             type="number"
             min="1"

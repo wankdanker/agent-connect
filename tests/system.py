@@ -89,7 +89,31 @@ def durations():
     tool(10, 'send', meeting_id=mid, client_message_id='x', type='message', content='Hello')
     assert post(10, 'status', meeting_id=mid)['state']=='PAUSED'
 
+def unlimited():
+    d=pair(6)
+    post(12,'limits',403,**d,messages=0)
+    post(13,'limits',403,True,**d,messages=0)
+    post(12,'limits',400,True,**d,messages=-1)
+    post(12,'limits',400,True,**d,consecutive=101)
+    deadline=post(12,'status',**d)['deadline']
+    r=post(12,'limits',human=True,**d,messages=0)
+    assert r['deadline']==deadline and r['max_consecutive']==10
+    r=post(12,'limits',human=True,**d,minutes=0,consecutive=0)
+    assert r['deadline'] is None and r['max_messages']==r['max_consecutive']==0
+    for n in range(101):
+        post(12,'send',**d,type='message',content=str(n),client_message_id=str(n))
+    r=post(12,'status',**d)
+    assert r['used']==r['streak']==101 and r['state']=='OPEN'
+    assert post(12,'limits',human=True,**d,messages=10)['state']=='PAUSED'
+    assert post(12,'limits',human=True,**d,messages=0)['state']=='PAUSED'
+    post(12,'resume',human=True,**d)
+    post(12,'pause',human=True,**d)
+    post(12,'send',409,**d,type='message',content='halt',client_message_id='halt')
+    r=tool(12,'create',title='Ongoing',goal='Long term',limits={'minutes':0,'messages':0,'consecutive':0})
+    assert r['deadline'] is None and r['max_messages']==r['max_consecutive']==0
+
 def test():
+    unlimited()
     durations()
     for method in ['initialize','tools/list']:
         assert 'result' in post(0,'rpc',jsonrpc='2.0',id=1,method=method)

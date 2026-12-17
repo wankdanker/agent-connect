@@ -83,6 +83,11 @@ const EXTRA: &[(&str, &str, &str)] = &[
         "Set minutes from now or next resume (0 removes timer, human owner only)",
         "meeting_id minutes",
     ),
+    (
+        "limits",
+        "Edit meeting limits as the human owner (zero disables a limit)",
+        "meeting_id minutes? messages? consecutive?",
+    ),
     ("pause", "Pause agents", "meeting_id"),
     ("resume", "Renew budget", "meeting_id"),
     ("export", "Download transcript", "meeting_id"),
@@ -100,6 +105,9 @@ const EXTRA: &[(&str, &str, &str)] = &[
 fn minutes_schema() -> V {
     json!({"type":"integer","minimum":0,"maximum":MAX_MINUTES,"description":"Minutes per active window. Zero disables automatic time pauses."})
 }
+fn count_schema(max: i64) -> V {
+    json!({"type":"integer","minimum":0,"maximum":max,"description":"Zero disables this message limit."})
+}
 fn schema(fields: &str) -> V {
     let mut p = json!({});
     let mut required = vec![];
@@ -110,8 +118,10 @@ fn schema(fields: &str) -> V {
         }
         p[k] = match k {
             "minutes" => minutes_schema(),
+            "messages" => count_schema(1000),
+            "consecutive" => count_schema(100),
             "limits" => {
-                json!({"type":"object","properties":{"minutes":minutes_schema(),"consecutive":{"type":"integer"},"messages":{"type":"integer"},"retention_days":{"type":"integer"}}})
+                json!({"type":"object","properties":{"minutes":minutes_schema(),"consecutive":count_schema(100),"messages":count_schema(1000),"retention_days":{"type":"integer"}}})
             }
             "after_sequence" | "through_sequence" | "limit" | "timeout_seconds" | "ttl_seconds" => {
                 json!({"type":"integer","minimum":0})
@@ -590,8 +600,9 @@ async fn main() -> Result<()> {
         let x = args.str(&k.to_uppercase());
         if !x.is_empty() {
             body[k] = match k {
-                "minutes" | "limits" | "artifact_refs" | "through_sequence" | "after_sequence"
-                | "limit" | "ttl_seconds" | "timeout_seconds" => serde_json::from_str(x)?,
+                "messages" | "consecutive" | "minutes" | "limits" | "artifact_refs"
+                | "through_sequence" | "after_sequence" | "limit" | "ttl_seconds"
+                | "timeout_seconds" => serde_json::from_str(x)?,
                 _ => json!(x),
             }
         }

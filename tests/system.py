@@ -112,7 +112,84 @@ def unlimited():
     r=tool(12,'create',title='Ongoing',goal='Long term',limits={'minutes':0,'messages':0,'consecutive':0})
     assert r['deadline'] is None and r['max_messages']==r['max_consecutive']==0
 
+def objects():
+    d=pair(7)
+    a,b=14,15
+    kinds=tool(a,'kinds')
+    assert [k['kind'] for k in kinds['kinds']]==['question','decision','action','fact']
+    assert post(b,'kinds',human=True)==kinds
+    put=lambda user,expected=200,human=False,**x: post(user,'object_put',expected,human,**d,**x)
+    q=tool(a,'object_put',**d,client_id='q1',kind='question',data={'title':'Staging?','owner':'Tom C'})
+    assert q['revision']==1 and q['data']['state']=='open' and q['created_by']=={'user':'14','participant_id':q['created_by']['participant_id'],'human':False}
+    assert tool(a,'object_put',**d,client_id='q1',kind='question',data={'title':'Staging?','owner':'Tom C'})==q
+    put(a,409,client_id='q1',kind='question',data={'title':'Other'})
+    err=put(a,400,client_id='bad',kind='question',data={'title':'x','colour':'red'})
+    assert err['error']=={'code':'invalid_input','field':'data'}
+    assert put(a,400,client_id='bad2',kind='question',data={'body':'no title'})['error']['field']=='title'
+    put(a,400,client_id='bad3',kind='riddle',data={'title':'x'})
+    put(a,400,client_id='bad4',kind='question',data={'title':'x','links':[{'url':'javascript:alert(1)'}]})
+    assert put(a,400,client_id='bad5',kind='question',data={'title':'x','body':'use ghp_0123456789abcdefghijABCDEFGHIJ'})['error']['code']=='secret_rejected'
+    # Updates need the current revision and merge the patch.
+    put(b,400,client_id='u0',object_id=q['object_id'],data={'state':'answered'})
+    put(b,409,client_id='u1',object_id=q['object_id'],revision=0,data={'state':'answered'})
+    u=put(b,client_id='u2',object_id=q['object_id'],revision=1,data={'state':'answered','answer':'Yes, **staging** first','owner':None})
+    assert u['revision']==2 and u['data']=={'title':'Staging?','state':'answered','answer':'Yes, **staging** first'}
+    assert u['closed_by']['user']=='15' and u['updated_by']['user']=='15'
+    # Parents make a tree, without cycles.
+    act=put(a,client_id='a1',kind='action',data={'title':'Create AWS resources','owner':'Tom C','due':'2026-12-31','links':[{'url':'https://gitlab.example/mr/1','title':'MR 1'}]})
+    step=put(b,client_id='a2',kind='action',parent_id=act['object_id'],data={'title':'Create the queue','refs':{'messages':[1],'objects':[q['object_id']]}})
+    assert step['parent_id']==act['object_id']
+    put(a,400,client_id='a3',object_id=act['object_id'],revision=1,parent_id=step['object_id'])
+    put(a,400,client_id='a4',kind='action',parent_id='nope',data={'title':'x'})
+    put(a,400,client_id='a5',kind='action',data={'title':'x','refs':{'messages':[9999]}})
+    # Only the named human can close a gated object, reopen it or move the gate.
+    gate=put(b,client_id='g1',kind='decision',data={'title':'Ship the read path first','needs_human':'14'})
+    put(b,400,client_id='g0',kind='decision',data={'title':'x','needs_human':'99'})
+    put(b,403,client_id='g2',object_id=gate['object_id'],revision=1,data={'state':'decided'})
+    put(a,403,client_id='g3',object_id=gate['object_id'],revision=1,data={'state':'decided'})
+    put(b,403,client_id='g4',object_id=gate['object_id'],revision=1,data={'needs_human':None})
+    gate=put(b,client_id='g5',object_id=gate['object_id'],revision=1,data={'body':'Read path, then writers'})
+    put(b,403,True,client_id='g6',object_id=gate['object_id'],revision=2,data={'state':'decided'})
+    done=put(a,human=True,client_id='g7',object_id=gate['object_id'],revision=2,data={'state':'decided','outcome':'Agreed'})
+    assert done['closed_by']=={'user':'14','participant_id':done['closed_by']['participant_id'],'human':True,'at':done['closed_by']['at']}
+    put(b,403,client_id='g8',object_id=gate['object_id'],revision=3,data={'state':'proposed'})
+    put(b,403,client_id='g9',kind='action',data={'title':'x','needs_human':'14','state':'done'})
+    # Facts are keyed and keep their history.
+    f=put(a,client_id='f1',kind='fact',key='prod.image_tag',data={'value':'b0d67cd3'})
+    put(b,409,client_id='f2',kind='fact',key='prod.image_tag',data={'value':'other'})
+    put(b,400,client_id='f3',kind='fact',key='Bad Key',data={'value':'x'})
+    put(b,400,client_id='f4',kind='fact',key='aws.key',data={'value':'AKIAIOSFODNN7EXAMPLE'})
+    cursor=post(a,'status',**d)['sequence']
+    f=put(b,client_id='f5',object_id=f['object_id'],revision=1,data={'value':'c1e2f3a4'})
+    got=post(a,'object_get',**d,object_id=f['object_id'])
+    assert [h['data']['value'] for h in got['history']]==['b0d67cd3','c1e2f3a4'] and got['history'][1]['by']['user']=='15'
+    assert [c['object_id'] for c in post(a,'object_get',**d,object_id=act['object_id'])['children']]==[step['object_id']]
+    # Lists and the catch-up summary.
+    assert len(post(a,'object_list',**d)['objects'])==5
+    assert [o['object_id'] for o in post(a,'object_list',**d,kind='action',owner='Tom C')['objects']]==[act['object_id']]
+    assert len(post(a,'object_list',**d,open=True)['objects'])==3
+    tool(a,'ack',**d,through_sequence=cursor)
+    c=tool(a,'catch_up',**d)
+    assert c['after_sequence']==cursor and c['events_since']==1
+    assert [x['key'] for x in c['facts_changed']]==['prod.image_tag'] and c['facts_changed'][0]['previous']=='b0d67cd3'
+    c=tool(a,'catch_up',**d,after_sequence=0)
+    assert {(g['owner'],len(g['objects'])) for g in c['open']}=={('Tom C',1),(None,1)}
+    assert [x['object_id'] for x in c['decided']]==[gate['object_id']]
+    # Object changes are events that wake agents and come with the export.
+    events=tool(b,'read',**d,after_sequence=0)['events']
+    kinds_seen=[e for e in events if e['type']=='object']
+    assert len(kinds_seen)==9 and kinds_seen[0]['content']=='Question opened: Staging?' and kinds_seen[1]['content']=='Question Staging?: open → answered'
+    assert len(post(a,'export',human=True,**d)['objects'])==5
+    # Corrections are for your own messages.
+    m=tool(a,'send',**d,client_message_id='c1',type='message',content='Fingerprints were redone')
+    post(b,'send',400,**d,client_message_id='c2',type='message',content='No',corrects=m['message_id'])
+    fix=tool(a,'send',**d,client_message_id='c3',type='message',content='Correction: not redone yet',corrects=m['message_id'])
+    assert fix['corrects']==m['message_id']
+    post(a,'close',**d)
+    put(a,409,True,client_id='late',kind='question',data={'title':'x'})
+
 def test():
+    objects()
     unlimited()
     durations()
     for method in ['initialize','tools/list']:

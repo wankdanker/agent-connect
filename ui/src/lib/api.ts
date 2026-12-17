@@ -37,6 +37,10 @@ const MESSAGES: Record<string, string> = {
 	closed: 'The meeting is closed.',
 	no_bound_agent: 'No agent is bound to this meeting for your account.',
 	quota: 'The meeting is out of artifact space.',
+	object_limit: 'The meeting holds the most items it can.',
+	stale_revision: 'Someone changed this item first. Reopen it and try again.',
+	human_required: 'Only the person this item waits on can close or reopen it.',
+	secret_rejected: 'That looks like a credential. Never store secrets in a meeting.',
 	invalid_input: 'Check the values and try again.',
 	unavailable: 'Cannot reach the broker.',
 	internal: 'The broker had an internal error.'
@@ -60,7 +64,8 @@ export async function post<T>(path: string, body: unknown = {}, token?: string):
 		const data = await r.json().catch(() => ({}));
 		const code: string =
 			(typeof data?.error === 'string' ? data.error : data?.error?.code) ?? `http_${r.status}`;
-		throw new ApiError(r.status, code, describe(code));
+		const field = typeof data?.error?.field === 'string' ? ` (${data.error.field})` : '';
+		throw new ApiError(r.status, code, describe(code) + field);
 	}
 	return r.status === 204 ? (null as T) : ((await r.json()) as T);
 }

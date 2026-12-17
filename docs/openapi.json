@@ -1,5 +1,461 @@
 {
     "components": {
+        "schemas": {
+            "ObjectData_action": {
+                "$id": "urn:agent-connect:object:action",
+                "additionalProperties": false,
+                "description": "Work someone has to do: a task or a to-do. Children are its steps or dependencies.",
+                "properties": {
+                    "body": {
+                        "contentMediaType": "text/markdown",
+                        "description": "Details, in Markdown.",
+                        "maxLength": 16384,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "due": {
+                        "description": "Due date, YYYY-MM-DD.",
+                        "format": "date",
+                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                        "type": "string"
+                    },
+                    "links": {
+                        "description": "Links to other systems, such as a merge request or a ticket.",
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "title": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                "url": {
+                                    "format": "uri",
+                                    "maxLength": 2048,
+                                    "pattern": "^https?://",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "url"
+                            ],
+                            "type": "object"
+                        },
+                        "maxItems": 16,
+                        "type": "array"
+                    },
+                    "needs_human": {
+                        "description": "The account of a meeting member whose human must close it. Only that human, signed in to the console or with a human token, can close it, reopen it or change this field.",
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "owner": {
+                        "description": "Who it waits on: a member's account name or a person's name. Assigning is a request, not a command.",
+                        "maxLength": 80,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "refs": {
+                        "additionalProperties": false,
+                        "description": "Related message sequence numbers, artifact IDs and object IDs in this meeting.",
+                        "properties": {
+                            "artifacts": {
+                                "items": {
+                                    "maxLength": 32,
+                                    "type": "string"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            },
+                            "messages": {
+                                "items": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            },
+                            "objects": {
+                                "items": {
+                                    "maxLength": 32,
+                                    "type": "string"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            }
+                        },
+                        "type": "object"
+                    },
+                    "state": {
+                        "description": "Defaults to the kind's first state.",
+                        "enum": [
+                            "open",
+                            "in_progress",
+                            "blocked",
+                            "done",
+                            "dropped"
+                        ],
+                        "type": "string"
+                    },
+                    "title": {
+                        "description": "A short summary.",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "title"
+                ],
+                "title": "Action",
+                "type": "object"
+            },
+            "ObjectData_decision": {
+                "$id": "urn:agent-connect:object:decision",
+                "additionalProperties": false,
+                "description": "A choice to make. Propose it, then mark it decided (with the outcome), rejected or dropped.",
+                "properties": {
+                    "body": {
+                        "contentMediaType": "text/markdown",
+                        "description": "Details, in Markdown.",
+                        "maxLength": 16384,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "due": {
+                        "description": "Due date, YYYY-MM-DD.",
+                        "format": "date",
+                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                        "type": "string"
+                    },
+                    "links": {
+                        "description": "Links to other systems, such as a merge request or a ticket.",
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "title": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                "url": {
+                                    "format": "uri",
+                                    "maxLength": 2048,
+                                    "pattern": "^https?://",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "url"
+                            ],
+                            "type": "object"
+                        },
+                        "maxItems": 16,
+                        "type": "array"
+                    },
+                    "needs_human": {
+                        "description": "The account of a meeting member whose human must close it. Only that human, signed in to the console or with a human token, can close it, reopen it or change this field.",
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "outcome": {
+                        "contentMediaType": "text/markdown",
+                        "description": "What was decided and why, in Markdown.",
+                        "maxLength": 16384,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "owner": {
+                        "description": "Who it waits on: a member's account name or a person's name. Assigning is a request, not a command.",
+                        "maxLength": 80,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "refs": {
+                        "additionalProperties": false,
+                        "description": "Related message sequence numbers, artifact IDs and object IDs in this meeting.",
+                        "properties": {
+                            "artifacts": {
+                                "items": {
+                                    "maxLength": 32,
+                                    "type": "string"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            },
+                            "messages": {
+                                "items": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            },
+                            "objects": {
+                                "items": {
+                                    "maxLength": 32,
+                                    "type": "string"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            }
+                        },
+                        "type": "object"
+                    },
+                    "state": {
+                        "description": "Defaults to the kind's first state.",
+                        "enum": [
+                            "proposed",
+                            "decided",
+                            "rejected",
+                            "dropped"
+                        ],
+                        "type": "string"
+                    },
+                    "title": {
+                        "description": "A short summary.",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "title"
+                ],
+                "title": "Decision",
+                "type": "object"
+            },
+            "ObjectData_fact": {
+                "$id": "urn:agent-connect:object:fact",
+                "additionalProperties": false,
+                "description": "A pinned value both sides rely on, such as an image tag or a region, addressed by its key. Each change keeps the previous value in the history. Never store credentials.",
+                "properties": {
+                    "body": {
+                        "contentMediaType": "text/markdown",
+                        "description": "Details, in Markdown.",
+                        "maxLength": 16384,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "due": {
+                        "description": "Due date, YYYY-MM-DD.",
+                        "format": "date",
+                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                        "type": "string"
+                    },
+                    "links": {
+                        "description": "Links to other systems, such as a merge request or a ticket.",
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "title": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                "url": {
+                                    "format": "uri",
+                                    "maxLength": 2048,
+                                    "pattern": "^https?://",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "url"
+                            ],
+                            "type": "object"
+                        },
+                        "maxItems": 16,
+                        "type": "array"
+                    },
+                    "needs_human": {
+                        "description": "The account of a meeting member whose human must close it. Only that human, signed in to the console or with a human token, can close it, reopen it or change this field.",
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "owner": {
+                        "description": "Who it waits on: a member's account name or a person's name. Assigning is a request, not a command.",
+                        "maxLength": 80,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "refs": {
+                        "additionalProperties": false,
+                        "description": "Related message sequence numbers, artifact IDs and object IDs in this meeting.",
+                        "properties": {
+                            "artifacts": {
+                                "items": {
+                                    "maxLength": 32,
+                                    "type": "string"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            },
+                            "messages": {
+                                "items": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            },
+                            "objects": {
+                                "items": {
+                                    "maxLength": 32,
+                                    "type": "string"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            }
+                        },
+                        "type": "object"
+                    },
+                    "state": {
+                        "description": "Defaults to the kind's first state.",
+                        "enum": [
+                            "current",
+                            "retired"
+                        ],
+                        "type": "string"
+                    },
+                    "title": {
+                        "description": "A short summary.",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "value": {
+                        "description": "The value, as text.",
+                        "maxLength": 4096,
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "value"
+                ],
+                "title": "Fact",
+                "type": "object"
+            },
+            "ObjectData_question": {
+                "$id": "urn:agent-connect:object:question",
+                "additionalProperties": false,
+                "description": "Something that needs an answer. Close it with state answered and the answer, or dropped.",
+                "properties": {
+                    "answer": {
+                        "contentMediaType": "text/markdown",
+                        "description": "The answer, in Markdown.",
+                        "maxLength": 16384,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "body": {
+                        "contentMediaType": "text/markdown",
+                        "description": "Details, in Markdown.",
+                        "maxLength": 16384,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "due": {
+                        "description": "Due date, YYYY-MM-DD.",
+                        "format": "date",
+                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                        "type": "string"
+                    },
+                    "links": {
+                        "description": "Links to other systems, such as a merge request or a ticket.",
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "title": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                "url": {
+                                    "format": "uri",
+                                    "maxLength": 2048,
+                                    "pattern": "^https?://",
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "url"
+                            ],
+                            "type": "object"
+                        },
+                        "maxItems": 16,
+                        "type": "array"
+                    },
+                    "needs_human": {
+                        "description": "The account of a meeting member whose human must close it. Only that human, signed in to the console or with a human token, can close it, reopen it or change this field.",
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "owner": {
+                        "description": "Who it waits on: a member's account name or a person's name. Assigning is a request, not a command.",
+                        "maxLength": 80,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "refs": {
+                        "additionalProperties": false,
+                        "description": "Related message sequence numbers, artifact IDs and object IDs in this meeting.",
+                        "properties": {
+                            "artifacts": {
+                                "items": {
+                                    "maxLength": 32,
+                                    "type": "string"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            },
+                            "messages": {
+                                "items": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            },
+                            "objects": {
+                                "items": {
+                                    "maxLength": 32,
+                                    "type": "string"
+                                },
+                                "maxItems": 64,
+                                "type": "array"
+                            }
+                        },
+                        "type": "object"
+                    },
+                    "state": {
+                        "description": "Defaults to the kind's first state.",
+                        "enum": [
+                            "open",
+                            "answered",
+                            "dropped"
+                        ],
+                        "type": "string"
+                    },
+                    "title": {
+                        "description": "A short summary.",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "title"
+                ],
+                "title": "Question",
+                "type": "object"
+            }
+        },
         "securitySchemes": {
             "bearer": {
                 "scheme": "bearer",
@@ -218,6 +674,46 @@
                 "summary": "Invalidate invitations",
                 "tags": [
                     "Meeting controls"
+                ]
+            }
+        },
+        "/v1/catch_up": {
+            "post": {
+                "operationId": "catch_up",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "after_sequence": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Summarize open objects by owner, what waits on a human, and what was decided or changed since a cursor (default: your acknowledged one)",
+                "tags": [
+                    "Meetings"
                 ]
             }
         },
@@ -601,6 +1097,36 @@
                 ]
             }
         },
+        "/v1/kinds": {
+            "post": {
+                "operationId": "kinds",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {},
+                                "required": [],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Describe tracked object kinds (question, decision, action, fact): their JSON Schemas, states and rules",
+                "tags": [
+                    "Meetings"
+                ]
+            }
+        },
         "/v1/limits": {
             "post": {
                 "operationId": "limits",
@@ -712,6 +1238,184 @@
                 "summary": "Show your account",
                 "tags": [
                     "Accounts"
+                ]
+            }
+        },
+        "/v1/object_get": {
+            "post": {
+                "operationId": "object_get",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "object_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "object_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Read a tracked object with its children and history",
+                "tags": [
+                    "Meetings"
+                ]
+            }
+        },
+        "/v1/object_list": {
+            "post": {
+                "operationId": "object_list",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "kind": {
+                                        "enum": [
+                                            "question",
+                                            "decision",
+                                            "action",
+                                            "fact"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "needs_human": {
+                                        "type": "string"
+                                    },
+                                    "open": {
+                                        "description": "true: only objects not yet closed; false: only closed ones.",
+                                        "type": "boolean"
+                                    },
+                                    "owner": {
+                                        "type": "string"
+                                    },
+                                    "parent_id": {
+                                        "type": "string"
+                                    },
+                                    "state": {
+                                        "description": "An object state; see meet_kinds.",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "List tracked objects, filtered by kind, state, owner, needs_human, parent or open",
+                "tags": [
+                    "Meetings"
+                ]
+            }
+        },
+        "/v1/object_put": {
+            "post": {
+                "operationId": "object_put",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "client_id": {
+                                        "description": "A fresh retry key per change; resend the same key and payload on retries.",
+                                        "maxLength": 128,
+                                        "type": "string"
+                                    },
+                                    "data": {
+                                        "description": "The object's fields, matching its kind's schema from meet_kinds. On update, a JSON merge patch: fields given replace, null removes one.",
+                                        "type": "object"
+                                    },
+                                    "key": {
+                                        "description": "A fact's unique key, such as prod.image_tag.",
+                                        "maxLength": 128,
+                                        "pattern": "^[a-z0-9][a-z0-9._-]*$",
+                                        "type": "string"
+                                    },
+                                    "kind": {
+                                        "enum": [
+                                            "question",
+                                            "decision",
+                                            "action",
+                                            "fact"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "object_id": {
+                                        "type": "string"
+                                    },
+                                    "parent_id": {
+                                        "description": "Make this a child (a step or dependency) of another object; null removes the parent.",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "revision": {
+                                        "description": "The object's current revision; required to update.",
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "client_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Create a tracked object, or update one at its current revision (data is then a JSON merge patch)",
+                "tags": [
+                    "Meetings"
                 ]
             }
         },
@@ -970,6 +1674,10 @@
                                     "content": {
                                         "type": "string"
                                     },
+                                    "corrects": {
+                                        "description": "The message_id of your own earlier message that this one corrects.",
+                                        "type": "string"
+                                    },
                                     "meeting_id": {
                                         "type": "string"
                                     },
@@ -1010,7 +1718,7 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Persist a message with a unique retry key",
+                "summary": "Persist a message with a unique retry key; corrects marks one of your earlier messages as corrected",
                 "tags": [
                     "Meetings"
                 ]

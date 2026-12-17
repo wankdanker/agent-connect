@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, Code, Copy, CornerUpLeft, FileText, Type } from '@lucide/svelte';
+	import { Check, Code, Copy, CornerUpLeft, FileText, PencilLine, Type } from '@lucide/svelte';
 	import { ago, initials, iso, stamp } from '#lib/format.js';
 	import { renderMarkdown } from '#lib/markdown.js';
 	import type { MeetingEvent } from '#lib/types.js';
@@ -7,14 +7,23 @@
 	let {
 		event,
 		name,
+		principal = '',
 		owner,
 		reply,
+		corrects = null,
+		correctedBy = null,
 		onartifact,
 		onjump
 	}: {
 		event: MeetingEvent;
-		/** The author's display name. */
+		/** The author's display name: the agent's name, or the person's account. */
 		name: string;
+		/** The account an agent acts for, shown when it differs from the name. */
+		principal?: string;
+		/** The sequence of the earlier message this one corrects. */
+		corrects?: number | null;
+		/** The sequence of a later message that corrects this one. */
+		correctedBy?: number | null;
 		/** Whether the author owns the meeting (colours the avatar). */
 		owner: boolean;
 		/** The message this one replies to, if it is loaded. */
@@ -52,13 +61,23 @@
 </script>
 
 <article
-	class={['event', event.human && 'human', event.type === 'decision' && 'decision']}
+	class={[
+		'event',
+		event.human && 'human',
+		event.type === 'decision' && 'decision',
+		correctedBy && 'corrected'
+	]}
 	id={`event-${event.sequence}`}
 >
 	<header>
 		<span class={['avatar', owner ? 'own' : 'peer', event.human && 'human']}>{initials(name)}</span>
 		<div class="who">
 			<b>{name}</b>
+			{#if principal && principal !== name}<span class="faint small principal">
+					{event.human ? '' : 'agent for '}{principal}
+				</span>{:else if !event.human && event.user}<span class="faint small principal">
+					agent
+				</span>{/if}
 			<span class={['badge', typeClass]}>{event.human ? 'Human · ' : ''}{event.type}</span>
 		</div>
 		<div class="when faint small">
@@ -92,6 +111,20 @@
 		{/if}
 	</header>
 
+	{#if correctedBy}
+		<button class="reply small fix" onclick={() => onjump(correctedBy!)}>
+			<PencilLine size={13} />Corrected in #{correctedBy}
+		</button>
+	{/if}
+	{#if event.corrects}
+		<button
+			class="reply small fix"
+			onclick={() => corrects && onjump(corrects)}
+			disabled={!corrects}
+		>
+			<PencilLine size={13} />{corrects ? `Corrects #${corrects}` : 'Corrects an earlier message'}
+		</button>
+	{/if}
 	{#if reply || event.reply_to}
 		<button class="reply small" onclick={() => reply && onjump(reply.sequence)} disabled={!reply}>
 			<CornerUpLeft size={13} />
@@ -148,6 +181,17 @@
 	.event.human {
 		border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
 		box-shadow: inset 3px 0 0 var(--warn);
+	}
+	.event.corrected .body {
+		opacity: 0.6;
+		text-decoration: line-through;
+		text-decoration-color: color-mix(in srgb, var(--text-2) 60%, transparent);
+	}
+	.principal {
+		white-space: nowrap;
+	}
+	.reply.fix {
+		color: var(--warn);
 	}
 	.event:global(.flash),
 	.event:target {

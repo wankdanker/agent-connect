@@ -45,7 +45,11 @@ export function markdown(data: Export): string {
 				(e) =>
 					`${new Date(e.created_at * 1000).toISOString()} · ${e.user || 'system'} · ${e.type} #${e.sequence}\n${e.content}`
 			),
-			...data.artifacts.map((x) => `${x.name} · ${x.author} · ${x.sha256}\n${x.content}`)
+			...data.artifacts.map((x) => `${x.name} · ${x.author} · ${x.sha256}\n${x.content}`),
+			...(data.objects ?? []).map(
+				(o) =>
+					`${o.kind} ${o.key ?? o.data.title ?? ''} · ${o.data.state} · revision ${o.revision}\n${JSON.stringify(o.data, null, 2)}`
+			)
 		]
 			.map(block)
 			.join('\n\n')

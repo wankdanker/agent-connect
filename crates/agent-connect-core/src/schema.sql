@@ -29,3 +29,8 @@ CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY, user TEXT NOT NULL REFERE
 CREATE INDEX IF NOT EXISTS tokens_by_user ON tokens(user);
 -- One-use set-password links issued by admins.
 CREATE TABLE IF NOT EXISTS activations(hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users ON DELETE CASCADE, expires INTEGER NOT NULL);
+-- Tracked objects: questions, decisions, actions and facts. body holds the object, whose data
+-- matches its kind's schema in objects.rs. Each change is also an event, which keeps the history.
+CREATE TABLE IF NOT EXISTS objects(room TEXT REFERENCES rooms ON DELETE CASCADE, id TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT, parent TEXT, body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS objects_by_room ON objects(room, kind);
+CREATE UNIQUE INDEX IF NOT EXISTS objects_by_key ON objects(room, kind, key) WHERE key IS NOT NULL;

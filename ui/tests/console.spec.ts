@@ -246,6 +246,144 @@ test('activity: message cards, scrolling under a fixed header, remembered order'
 	expect(pageErrors).toEqual([]);
 });
 
+test('tracked items: tree, human sign-off, facts with history, corrections', async ({ page }) => {
+	const pageErrors = errors(page);
+	const agent = { Authorization: `Bearer ${TOKENS.alice.agent}` };
+	const call = async (op: string, data: object) => {
+		const r = await page.request.post(`/v1/${op}`, { headers: agent, data });
+		expect(r.status(), op).toBe(200);
+		return r.json();
+	};
+	const room = (
+		await call('create', {
+			title: 'Whisper integration',
+			goal: 'Track what is open',
+			limits: { minutes: 0, messages: 0, consecutive: 0 }
+		})
+	).meeting_id as string;
+	await call('join', { meeting_id: room, display_name: 'Clyops Agent' });
+	let n = 0;
+	const put = (data: object) =>
+		call('object_put', { meeting_id: room, client_id: `o${++n}`, ...data });
+	await put({ kind: 'question', data: { title: 'Use staging first?', owner: 'Tom C' } });
+	const aws = await put({
+		kind: 'action',
+		data: {
+			title: 'Create the AWS resources',
+			owner: 'Tom C',
+			due: '2026-12-31',
+			links: [{ url: 'https://gitlab.example/mr/12', title: 'MR 12' }]
+		}
+	});
+	await put({ kind: 'action', parent_id: aws.object_id, data: { title: 'Create the queue' } });
+	await put({
+		kind: 'decision',
+		data: {
+			title: 'Ship the read path first',
+			body: 'Readers, then **writers**',
+			needs_human: 'alice'
+		}
+	});
+	const fact = await put({ kind: 'fact', key: 'prod.image_tag', data: { value: 'b0d67cd3' } });
+	await put({ object_id: fact.object_id, revision: 1, data: { value: 'c1e2f3a4' } });
+	const wrong = await call('send', {
+		meeting_id: room,
+		client_message_id: 'wrong',
+		type: 'message',
+		content: 'The fingerprints were redone'
+	});
+	await call('send', {
+		meeting_id: room,
+		client_message_id: 'fix',
+		type: 'message',
+		content: 'Correction: they were not redone yet',
+		corrects: wrong.message_id
+	});
+
+	await page.goto('/login');
+	await signInWithToken(page, TOKENS.alice.human);
+	await page.goto(`/meetings/${room}`);
+
+	// Activity: changes are compact lines, the agent shows who it acts for, corrections link up.
+	await expect(page.locator('li.objline')).toHaveCount(6);
+	await expect(page.locator('li.objline').first()).toContainText(
+		'Question opened: Use staging first?'
+	);
+	const cards = page.locator('article.event');
+	await expect(cards.first().locator('.who')).toContainText('Clyops Agent');
+	await expect(cards.first().locator('.who')).toContainText('agent for alice');
+	await expect(cards.first()).toHaveClass(/corrected/);
+	await cards
+		.first()
+		.getByRole('button', { name: /Corrected in #\d+/ })
+		.click();
+	await expect(cards.last().getByRole('button', { name: /Corrects #\d+/ })).toBeVisible();
+
+	// Items: what needs me, then what waits on whom, with steps under their parent.
+	await page.getByRole('tab', { name: /Items/ }).click();
+	const needs = page.getByRole('region', { name: 'Needs you' });
+	await expect(needs).toContainText('Ship the read path first');
+	const tom = page.getByRole('region', { name: 'Waiting on Tom C' });
+	await expect(tom.locator('li.item')).toHaveCount(3);
+	await expect(tom.locator('li.item li.item')).toContainText('Create the queue');
+
+	// Opening an item shows its details; links open elsewhere.
+	await tom.getByRole('button', { name: 'Create the AWS resources' }).click();
+	const panel = page.getByRole('complementary', { name: /Action Create the AWS resources/ });
+	await expect(panel.getByRole('link', { name: /MR 12/ })).toHaveAttribute('target', '_blank');
+	await expect(panel).toContainText('Create the queue');
+	await panel.getByRole('button', { name: 'in progress' }).click();
+	await expect(panel.locator('.meta')).toContainText('in progress');
+
+	// Only the named human can sign off; doing so records who closed it.
+	await needs.getByRole('button', { name: 'Ship the read path first' }).click();
+	const decision = page.getByRole('complementary', { name: /Decision Ship the read path first/ });
+	await expect(decision).toContainText('This waits on you');
+	await expect(decision.locator('.markdown strong')).toHaveText('writers');
+	await decision.getByRole('button', { name: 'decided' }).click();
+	await decision.getByLabel('Outcome').fill('Agreed: readers first');
+	await decision.getByRole('button', { name: 'Save' }).click();
+	await expect(decision).toContainText('Signed off by alice');
+	await expect(decision.locator('.result')).toContainText('Agreed: readers first');
+	await expect(page.getByRole('region', { name: 'Needs you' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+
+	// A person can add an item too.
+	await page.getByRole('button', { name: 'New item' }).click();
+	await page.getByLabel('Title').fill('Who sends to the verify queue?');
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect(page.getByRole('region', { name: 'Unassigned' })).toContainText(
+		'Who sends to the verify queue?'
+	);
+
+	// Facts keep the value they replaced; the tab is remembered.
+	await page.getByRole('tab', { name: /Facts/ }).click();
+	const row = page.locator('table.facts tbody tr');
+	await expect(row).toHaveCount(1);
+	await expect(row).toContainText('prod.image_tag');
+	await expect(row).toContainText('c1e2f3a4');
+	await expect(row).toContainText('b0d67cd3');
+	await page.reload();
+	await expect(page.getByRole('tab', { name: /Facts/ })).toHaveAttribute('aria-selected', 'true');
+	await page.getByRole('tab', { name: /Activity/ }).click();
+
+	// The agent cannot reopen what the human signed off.
+	const closed = (await call('object_list', { meeting_id: room, kind: 'decision' })).objects[0];
+	const r = await page.request.post('/v1/object_put', {
+		headers: agent,
+		data: {
+			meeting_id: room,
+			client_id: 'reopen',
+			object_id: closed.object_id,
+			revision: closed.revision,
+			data: { state: 'proposed' }
+		}
+	});
+	expect(r.status()).toBe(403);
+	expect((await r.json()).error.code).toBe('human_required');
+	expect(pageErrors).toEqual([]);
+});
+
 test('setup claims an accounts-file name; its token keeps working', async ({ browser, page }) => {
 	await page.goto(setupLink());
 	await page.getByLabel('Username').fill('alice');

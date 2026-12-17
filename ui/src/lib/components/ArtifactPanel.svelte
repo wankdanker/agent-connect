@@ -1,19 +1,17 @@
 <script lang="ts">
-	import { Check, Copy, Download, FileText, History, X } from '@lucide/svelte';
+	import { Check, Copy, Download, FileText, History } from '@lucide/svelte';
 	import { dateTime, download } from '#lib/format.js';
 	import { isMarkdown, renderMarkdown } from '#lib/markdown.js';
 	import { toasts } from '#lib/toasts.svelte.js';
 	import type { Artifact } from '#lib/types.js';
-
-	const KEY = 'agent-connect.artifact-width';
-	const MIN = 360;
+	import SidePanel from './SidePanel.svelte';
 
 	let {
 		artifact,
 		open = $bindable(false),
 		author = '',
 		onrevision,
-		width = $bindable(readWidth())
+		width = $bindable(560)
 	}: {
 		artifact: Artifact | null;
 		open?: boolean;
@@ -27,25 +25,15 @@
 
 	let view = $state<'preview' | 'raw'>('preview');
 	let copied = $state(false);
-	let closeButton = $state<HTMLButtonElement>();
 
 	const markdown = $derived(!!artifact && isMarkdown(artifact.media_type, artifact.name));
 	const html = $derived(markdown && artifact ? renderMarkdown(artifact.content) : '');
 
-	function readWidth() {
-		try {
-			return Math.max(MIN, Number(localStorage.getItem(KEY)) || 560);
-		} catch {
-			return 560;
-		}
-	}
-
-	// A different artifact starts in its preview, with the panel focused.
+	// A different artifact starts in its preview.
 	$effect(() => {
 		void artifact?.artifact_id;
 		view = 'preview';
 		copied = false;
-		if (open) closeButton?.focus();
 	});
 
 	async function copy() {
@@ -63,52 +51,18 @@
 		if (artifact)
 			download(artifact.name.replace(/[\\/:*?"<>|]+/g, '_') || 'artifact.txt', artifact.content);
 	}
-
-	function resize(e: PointerEvent) {
-		const handle = e.currentTarget as HTMLElement;
-		handle.setPointerCapture(e.pointerId);
-		const move = (m: PointerEvent) => {
-			width = Math.min(Math.max(MIN, window.innerWidth - m.clientX), window.innerWidth - 320);
-		};
-		const up = () => {
-			handle.removeEventListener('pointermove', move);
-			handle.removeEventListener('pointerup', up);
-			try {
-				localStorage.setItem(KEY, String(Math.round(width)));
-			} catch {
-				/* Storage can be disabled. */
-			}
-		};
-		handle.addEventListener('pointermove', move);
-		handle.addEventListener('pointerup', up);
-	}
 </script>
 
-<svelte:window
-	onkeydown={(e) => {
-		if (open && e.key === 'Escape' && !document.querySelector('dialog[open]')) open = false;
-	}}
-/>
-
-{#if open && artifact}
-	<aside class="panel" style:--panel-width="{width}px" aria-label={`Artifact ${artifact.name}`}>
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="grip" title="Drag to resize" onpointerdown={resize}></div>
-		<header>
-			<div class="title">
-				<FileText size={16} />
-				<h2>{artifact.name}</h2>
-			</div>
-			<button
-				bind:this={closeButton}
-				class="btn ghost icon sm"
-				aria-label="Close artifact"
-				onclick={() => (open = false)}
-			>
-				<X size={16} />
-			</button>
-		</header>
-
+{#if artifact}
+	<SidePanel
+		bind:open
+		bind:width
+		label={`Artifact ${artifact.name}`}
+		title={artifact.name}
+		closeLabel="Close artifact"
+		focusKey={artifact.artifact_id}
+	>
+		{#snippet icon()}<FileText size={16} />{/snippet}
 		<div class="meta faint small">
 			<span class="mono">{artifact.media_type}</span>
 			<span>{author || artifact.author}</span>
@@ -157,57 +111,10 @@
 				</button>
 			</footer>
 		{/if}
-	</aside>
+	</SidePanel>
 {/if}
 
 <style>
-	.panel {
-		position: fixed;
-		top: 0;
-		right: 0;
-		bottom: 0;
-		z-index: 30;
-		width: min(var(--panel-width), 100vw);
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		padding: 14px 18px 16px;
-		background: var(--bg-elev);
-		border-left: 1px solid var(--border);
-		box-shadow: var(--shadow-lg);
-	}
-	.grip {
-		position: absolute;
-		left: -3px;
-		top: 0;
-		bottom: 0;
-		width: 6px;
-		cursor: col-resize;
-		touch-action: none;
-	}
-	.grip:hover {
-		background: var(--accent-soft);
-	}
-	header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-	.title {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		min-width: 0;
-		color: var(--text-2);
-	}
-	h2 {
-		font-size: 15px;
-		color: var(--text);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
 	.meta {
 		display: flex;
 		flex-wrap: wrap;
@@ -247,14 +154,5 @@
 	}
 	footer {
 		display: flex;
-	}
-	@media (max-width: 720px) {
-		.panel {
-			width: 100vw;
-			padding: 12px;
-		}
-		.grip {
-			display: none;
-		}
 	}
 </style>

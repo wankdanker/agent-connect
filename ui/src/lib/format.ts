@@ -63,3 +63,21 @@ export function download(name: string, text: string) {
 export function initials(name: string): string {
 	return (name.trim()[0] ?? '?').toUpperCase();
 }
+
+/** An ISO 8601 timestamp for <time datetime>. */
+export function iso(seconds: number): string {
+	return new Date(seconds * 1000).toISOString();
+}
+
+const STAMP = new Intl.DateTimeFormat(undefined, {
+	month: 'short',
+	day: 'numeric',
+	hour: '2-digit',
+	minute: '2-digit',
+	second: '2-digit'
+});
+
+/** A compact local date and time, such as "Dec 17, 14:05:32". */
+export function stamp(seconds: number): string {
+	return STAMP.format(new Date(seconds * 1000));
+}

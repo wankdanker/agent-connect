@@ -242,84 +242,8 @@
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
-	.markdown {
+	.content :global(.markdown) {
 		padding: 4px 18px 16px;
-		line-height: 1.6;
-		overflow-wrap: anywhere;
-	}
-	.markdown :global(h1),
-	.markdown :global(h2),
-	.markdown :global(h3),
-	.markdown :global(h4) {
-		margin: 1.1em 0 0.4em;
-		line-height: 1.3;
-	}
-	.markdown :global(h1) {
-		font-size: 1.45em;
-		padding-bottom: 0.25em;
-		border-bottom: 1px solid var(--border);
-	}
-	.markdown :global(h2) {
-		font-size: 1.2em;
-	}
-	.markdown :global(h3) {
-		font-size: 1.05em;
-	}
-	.markdown :global(p),
-	.markdown :global(ul),
-	.markdown :global(ol),
-	.markdown :global(blockquote),
-	.markdown :global(table),
-	.markdown :global(pre) {
-		margin: 0.7em 0;
-	}
-	.markdown :global(ul),
-	.markdown :global(ol) {
-		padding-left: 1.4em;
-	}
-	.markdown :global(li + li) {
-		margin-top: 0.2em;
-	}
-	.markdown :global(a) {
-		color: var(--accent);
-	}
-	.markdown :global(code) {
-		font-family: var(--font-mono, ui-monospace, monospace);
-		font-size: 0.88em;
-		padding: 0.1em 0.35em;
-		border-radius: 4px;
-		background: var(--bg-sunken);
-	}
-	.markdown :global(pre) {
-		padding: 10px 12px;
-		border-radius: var(--radius-sm);
-		background: var(--bg-sunken);
-		overflow: auto;
-	}
-	.markdown :global(pre code) {
-		padding: 0;
-		background: none;
-	}
-	.markdown :global(blockquote) {
-		padding: 0 0 0 12px;
-		border-left: 3px solid var(--border-strong);
-		color: var(--text-2);
-	}
-	.markdown :global(table) {
-		border-collapse: collapse;
-		display: block;
-		overflow: auto;
-	}
-	.markdown :global(th),
-	.markdown :global(td) {
-		padding: 5px 10px;
-		border: 1px solid var(--border);
-		text-align: left;
-	}
-	.markdown :global(hr) {
-		border: 0;
-		border-top: 1px solid var(--border);
-		margin: 1.2em 0;
 	}
 	footer {
 		display: flex;

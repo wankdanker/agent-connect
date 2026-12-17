@@ -13,3 +13,5 @@
 ui/node_modules
 ui/.svelte-kit
 ui/build
+!build.rs
+!packaging/docker-entrypoint.sh

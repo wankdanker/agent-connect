@@ -1,0 +1,96 @@
+stages: [web, build, verify]
+
+console:
+  stage: web
+  image: node:24-bookworm-slim
+  script:
+    - cd ui
+    - npm ci
+    - npm run build
+  artifacts:
+    paths: [ui/build/]
+    expire_in: 1 day
+
+.binary:
+  stage: build
+  needs: [console]
+  artifacts:
+    name: "agent-connect-$TARGET-$CI_COMMIT_SHORT_SHA"
+    paths: [dist/]
+    expire_in: 30 days
+
+linux:
+  extends: .binary
+  image: rust:1-bookworm
+  parallel:
+    matrix:
+      - TARGET: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu]
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends python3-venv rpm qemu-user
+    - python3 -m venv /tmp/tools
+    - export PATH="/tmp/tools/bin:$PATH"
+    - pip install ziglang==0.14.1 cargo-zigbuild==0.25.0
+    - curl -fsSL https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz -o /tmp/nfpm.tar.gz
+    - echo '494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15  /tmp/nfpm.tar.gz' | sha256sum -c -
+    - tar -xzf /tmp/nfpm.tar.gz -C /tmp/tools/bin nfpm
+    - rustup target add "$TARGET"
+  script:
+    - cargo zigbuild --release --locked --features embedded-ui --target "$TARGET.2.28"
+    - python3 packaging/package.py "$TARGET"
+    - dpkg-deb --info dist/*.deb
+    - rpm -qp --info dist/*.rpm
+    - |
+      if [ "$TARGET" = x86_64-unknown-linux-gnu ]; then
+        python3 tests/system.py "target/$TARGET/release/agent-connect"
+        python3 tests/embedded.py "target/$TARGET/release/agent-connect"
+      else
+        apt-get install -y --no-install-recommends libc6-arm64-cross libgcc-s1-arm64-cross
+        qemu-aarch64 -L /usr/aarch64-linux-gnu "target/$TARGET/release/agent-connect" --help
+      fi
+
+macos:
+  extends: .binary
+  tags: [saas-macos-medium-m1]
+  image: macos-15-xcode-16
+  parallel:
+    matrix:
+      - TARGET: [x86_64-apple-darwin, aarch64-apple-darwin]
+  before_script:
+    - |
+      if ! command -v rustup >/dev/null; then
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+        . "$HOME/.cargo/env"
+      fi
+    - rustup toolchain install stable --profile minimal --target "$TARGET"
+  script:
+    - cargo +stable build --locked --release --features embedded-ui --target "$TARGET"
+    - codesign --force --sign - "target/$TARGET/release/agent-connect"
+    - codesign --verify "target/$TARGET/release/agent-connect"
+    - if [ "$TARGET" = aarch64-apple-darwin ]; then python3 tests/embedded.py "target/$TARGET/release/agent-connect"; fi
+    - python3 packaging/package.py "$TARGET"
+
+windows:
+  extends: .binary
+  image: rust:1-bookworm
+  variables:
+    TARGET: x86_64-pc-windows-gnu
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 python3
+    - rustup target add "$TARGET"
+  script:
+    - cargo build --locked --release --features embedded-ui --target "$TARGET"
+    - python3 packaging/package.py "$TARGET"
+
+downloads:
+  stage: verify
+  image: debian:bookworm-slim
+  needs: [linux, macos, windows]
+  script:
+    - cd dist
+    - cat *.sha256 > SHA256SUMS
+    - test "$(wc -l < SHA256SUMS)" -eq 9
+    - sha256sum -c SHA256SUMS
+  artifacts:
+    name: "agent-connect-$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA"
+    paths: [dist/]
+    expire_in: 90 days

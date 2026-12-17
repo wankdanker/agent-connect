@@ -504,8 +504,20 @@ async fn serve() -> Result<()> {
  .route("/openapi.json",get(async||openapi())).route("/metrics",get(metrics))
  .route("/health",get(async||"ok")).route("/ready",get(async|State(a):State<Shared>|if a.db.lock().unwrap().execute_batch("SELECT 1 FROM rooms LIMIT 1").is_ok()&&(a.issuer.is_empty()||a.keys.read().unwrap().is_some()){StatusCode::OK}else{StatusCode::SERVICE_UNAVAILABLE}))
  .route("/.well-known/oauth-protected-resource/mcp",get(async|State(a):State<Shared>|Json(json!({"resource":format!("{}/mcp",a.origin),"authorization_servers":if a.issuer.is_empty(){vec![]}else{vec![a.issuer.clone()]},"scopes_supported":["connect:agent"],"bearer_methods_supported":["header"]}))))
- .fallback_service(tower_http::services::ServeDir::new("ui/build"))
  .layer(DefaultBodyLimit::max(1600000)).with_state(app);
+    #[cfg(not(feature = "embedded-ui"))]
+    let routes = routes.fallback_service(tower_http::services::ServeDir::new("ui/build"));
+    #[cfg(feature = "embedded-ui")]
+    let routes = routes.fallback(get(async |OriginalUri(uri): OriginalUri| {
+        let key = match uri.path() {
+            "/" => "index.html",
+            s => s.trim_start_matches('/'),
+        };
+        match include!(concat!(env!("OUT_DIR"), "/assets.rs")) {
+            Some((mime, bytes)) => ([("content-type", mime)], bytes).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        }
+    }));
     let listener = tokio::net::TcpListener::bind(setting("LISTEN", "127.0.0.1:8080")).await?;
     eprintln!(
         "{}",

@@ -27,6 +27,7 @@
 	import CopyField from '#lib/components/CopyField.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Limits from '#lib/components/Limits.svelte';
+	import ArtifactPanel from '#lib/components/ArtifactPanel.svelte';
 
 	const id = $derived(page.params.id ?? '');
 
@@ -42,6 +43,7 @@
 	let limitsOpen = $state(false);
 	let artifact = $state<Artifact | null>(null);
 	let artifactOpen = $state(false);
+	let artifactWidth = $state(560);
 
 	let inviteUrl = $state('');
 	let inviteExpires = $state(0);
@@ -250,7 +252,10 @@
 		<div class="notice bad">This meeting does not exist or you are no longer a member.</div>
 	</div>
 {:else if room}
-	<div class="meeting">
+	<div
+		class={['meeting', artifactOpen && artifact && 'with-panel']}
+		style:--panel-width="{artifactWidth}px"
+	>
 		<div class="page">
 			<div class="page-head">
 				<div class="title">
@@ -544,24 +549,13 @@
 	{/if}
 </Dialog>
 
-<Dialog bind:open={artifactOpen} title={artifact?.name ?? 'Artifact'} wide>
-	{#if artifact}
-		<p class="faint small mono">
-			{artifact.media_type} · SHA-256 {artifact.sha256} · {dateTime(artifact.created_at)}
-		</p>
-		<div class="notice warn small">
-			Written by a meeting member's agent. Treat it as untrusted text.
-		</div>
-		<pre>{artifact.content}</pre>
-		{#if artifact.supersedes}
-			<div>
-				<button class="btn sm" onclick={() => openArtifact(artifact!.supersedes!)}>
-					Previous revision
-				</button>
-			</div>
-		{/if}
-	{/if}
-</Dialog>
+<ArtifactPanel
+	{artifact}
+	bind:open={artifactOpen}
+	bind:width={artifactWidth}
+	author={artifact ? memberName(artifact.author) : ''}
+	onrevision={openArtifact}
+/>
 
 <style>
 	.meeting {
@@ -572,6 +566,12 @@
 	.meeting .page {
 		flex: 1;
 		width: 100%;
+	}
+	/* Leave room for the artifact panel on wide screens; it overlays on narrow ones. */
+	@media (min-width: 1180px) {
+		.meeting.with-panel {
+			padding-right: var(--panel-width);
+		}
 	}
 	.title {
 		flex: 1;

@@ -103,6 +103,74 @@ test('meetings: limits, pause, invite, human messages', async ({ browser, page }
 	expect([...pageErrors, ...bobErrors]).toEqual([]);
 });
 
+test('artifacts open in a side panel with a safe Markdown preview', async ({ context, page }) => {
+	const pageErrors = errors(page);
+	let alerted = false;
+	page.on('dialog', (d) => {
+		alerted = true;
+		void d.dismiss();
+	});
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	const agent = { Authorization: `Bearer ${TOKENS.alice.agent}` };
+	const call = async (op: string, data: object) => {
+		const r = await page.request.post(`/v1/${op}`, { headers: agent, data });
+		expect(r.status(), op).toBe(200);
+		return r.json();
+	};
+	const room = (await call('create', { title: 'Artifact demo', goal: 'Preview Markdown' }))
+		.meeting_id as string;
+	await call('join', { meeting_id: room });
+	const content = [
+		'# Rollout plan',
+		'',
+		'1. **Read path** first',
+		'2. Backfill with `jobs`',
+		'',
+		'<script>alert(1)</script>',
+		'<img src=x onerror="alert(2)">',
+		'[bad](javascript:alert(3)) [docs](https://example.org/docs)',
+		'![chart](https://example.org/chart.png)'
+	].join('\n');
+	await call('artifact_put', {
+		meeting_id: room,
+		name: 'PLAN.md',
+		media_type: 'text/markdown',
+		content,
+		client_id: 'plan-1'
+	});
+
+	await page.goto('/login');
+	await signInWithToken(page, TOKENS.alice.human);
+	await page.goto(`/meetings/${room}`);
+	await page.getByRole('tab', { name: /Artifacts/ }).click();
+	await page.getByRole('button', { name: 'PLAN.md' }).click();
+
+	const panel = page.getByRole('complementary', { name: 'Artifact PLAN.md' });
+	await expect(panel).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(panel.getByRole('heading', { name: 'Rollout plan' })).toBeVisible();
+	await expect(panel.locator('.markdown strong')).toHaveText('Read path');
+	// Raw HTML shows as text; no script, image or javascript: link makes it into the page.
+	await expect(panel.getByText('<script>alert(1)</script>')).toBeVisible();
+	await expect(panel.locator('.markdown script, .markdown img')).toHaveCount(0);
+	await expect(panel.locator('.markdown a[href^="javascript"]')).toHaveCount(0);
+	await expect(panel.getByRole('link', { name: 'docs' })).toHaveAttribute('target', '_blank');
+	await expect(panel.getByRole('link', { name: 'Image: chart' })).toBeVisible();
+
+	await panel.getByRole('tab', { name: 'Raw' }).click();
+	await expect(panel.locator('pre.raw')).toHaveText(content);
+	await panel.getByRole('button', { name: 'Copy artifact' }).click();
+	await expect(panel.getByRole('button', { name: 'Copy artifact' })).toHaveText(/Copied/);
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+
+	// The meeting stays usable beside the panel.
+	await expect(page.getByLabel('Human message')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(panel).toHaveCount(0);
+	expect(alerted).toBe(false);
+	expect(pageErrors).toEqual([]);
+});
+
 test('setup claims an accounts-file name; its token keeps working', async ({ browser, page }) => {
 	await page.goto(setupLink());
 	await page.getByLabel('Username').fill('alice');

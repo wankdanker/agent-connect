@@ -35,7 +35,9 @@ impl App {
             agent_connect_core::ensure!(live, Error::Unauthorized);
         }
         let mut room = None;
-        let out = if ops::find(op).is_some_and(|o| o.kind == Kind::Account) {
+        let out = if op.starts_with("webhook") {
+            agent_connect_core::webhooks::run(&tx, a, op, v, self.webhook_allow_private)?
+        } else if ops::find(op).is_some_and(|o| o.kind == Kind::Account) {
             agent_connect_core::ensure!(self.local(), Error::Forbidden("local_accounts_disabled"));
             let out = accounts::run(&tx, a, op, v, &Ctx { origin: &self.origin, file: &self.file })?;
             // Revoking or disabling can release meeting bindings and end waits.
@@ -178,7 +180,7 @@ pub async fn api(
     if ops::find(op).is_none() {
         return err(404, "not_found");
     }
-    let sensitive = matches!(op, "preview" | "accept" | "invite" | "password" | "token_create");
+    let sensitive = matches!(op, "preview" | "accept" | "invite" | "password" | "token_create" | "webhook_create");
     if app.throttle(format!("{}:{sensitive}", a.user), if sensitive { 30 } else { 300 }) {
         app.count("rate_limits_total", 1);
         return err(429, "rate_limit");

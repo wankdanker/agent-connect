@@ -8,6 +8,7 @@ pub mod error;
 pub mod meeting;
 pub mod objects;
 pub mod store;
+pub mod webhooks;
 
 pub use error::{Error, Result};
 pub use serde_json::{Value, json};

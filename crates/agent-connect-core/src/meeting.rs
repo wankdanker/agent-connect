@@ -124,6 +124,7 @@ pub(crate) fn append(
         "INSERT INTO events VALUES(?,?,?,?,?,?)",
         params![r["meeting_id"].as_str(), n, e, sender, key.map(|x| x.0), key.map(|x| x.1)],
     )?;
+    crate::webhooks::enqueue(db, &e)?;
     save(db, r)?;
     Ok(e)
 }

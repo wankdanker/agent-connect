@@ -3,6 +3,7 @@
 
 use agent_connect_core::meeting::{MAX_MINUTES, MESSAGE_TYPES, PRESENCE};
 use agent_connect_core::objects::{self, KINDS};
+use agent_connect_core::webhooks::OTHER_TYPES;
 use serde_json::{Value as V, json};
 
 /// Who may call an operation.
@@ -47,6 +48,10 @@ pub const OPS: &[Op] = &[
     op("object_list", "List tracked objects, filtered by kind, state, owner, needs_human, parent or open", "meeting_id kind? state? owner? needs_human? parent_id? open?", Kind::Tool),
     op("object_get", "Read a tracked object with its children and history", "meeting_id object_id", Kind::Tool),
     op("catch_up", "Summarize open objects by owner, what waits on a human, and what was decided or changed since a cursor (default: your acknowledged one)", "meeting_id after_sequence?", Kind::Tool),
+    op("webhook_create", "Create a webhook for your account: an HTTPS URL told, with IDs only, when events happen in your meetings", "url meeting_id? types? include_own?", Kind::Tool),
+    op("webhooks", "List your account's webhooks and the event types they can ask for", "", Kind::Tool),
+    op("webhook_update", "Turn one of your webhooks on or off, or change its filter", "webhook_id enabled? types? include_own?", Kind::Tool),
+    op("webhook_delete", "Delete one of your webhooks", "webhook_id", Kind::Tool),
     op("duration", "Set minutes from now or next resume (0 removes timer, human owner only)", "meeting_id minutes", Kind::Human),
     op("limits", "Edit meeting limits as the human owner (zero disables a limit)", "meeting_id minutes? messages? consecutive? participants?", Kind::Human),
     op("pause", "Pause agents", "meeting_id", Kind::Human),
@@ -104,6 +109,9 @@ pub fn is_json_field(k: &str) -> bool {
             | "data"
             | "revision"
             | "open"
+            | "types"
+            | "include_own"
+            | "enabled"
     )
 }
 
@@ -167,6 +175,16 @@ pub fn schema(op: &Op) -> V {
             "client_id" if op.name == "object_put" => {
                 json!({"type":"string","maxLength":128,"description":"A fresh retry key per change; resend the same key and payload on retries."})
             }
+            "url" => {
+                json!({"type":"string","format":"uri","maxLength":2048,"description":"HTTPS address to POST to. Each delivery is JSON with IDs and the event type only, signed with the webhook's secret (X-Agent-Connect-Signature: sha256=HMAC of timestamp.body)."})
+            }
+            "types" => {
+                json!({"type":["array","null"],"items":{"type":"string","enum":MESSAGE_TYPES.iter().chain(OTHER_TYPES).collect::<Vec<_>>()},"description":"Event types to deliver; omit or null for all."})
+            }
+            "include_own" => {
+                json!({"type":"boolean","description":"Also deliver events your own account caused (default false)."})
+            }
+            "enabled" => json!({"type":"boolean"}),
             "corrects" => {
                 json!({"type":"string","description":"The message_id of your own earlier message that this one corrects."})
             }
@@ -228,7 +246,7 @@ mod tests {
         ] {
             assert!(tools().any(|o| o.name == name), "{name}");
         }
-        assert_eq!(tools().count(), 17);
+        assert_eq!(tools().count(), 21);
     }
 
     #[test]

@@ -164,6 +164,23 @@ export interface Link {
 	expires: number;
 }
 
+export interface Webhook {
+	webhook_id: string;
+	meeting_id: string | null;
+	url: string;
+	types: string[] | null;
+	include_own: boolean;
+	enabled: boolean;
+	created_at: number;
+	created_by: 'human' | 'agent';
+	last_delivery_at: number | null;
+	last_status: string | null;
+	failures: number;
+	pending: number;
+	/** Only in the reply to webhook_create. */
+	secret?: string;
+}
+
 export interface Grant {
 	id: string;
 	name: string;

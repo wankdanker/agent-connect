@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import {
 		BookOpen,
+		Webhook,
 		KeyRound,
 		LogOut,
 		Menu,
@@ -91,6 +92,13 @@
 				aria-current={path.startsWith('/settings/tokens') ? 'page' : undefined}
 			>
 				<KeyRound size={16} />Tokens
+			</a>
+			<a
+				href={resolve('/(app)/settings/webhooks')}
+				class="item"
+				aria-current={path.startsWith('/settings/webhooks') ? 'page' : undefined}
+			>
+				<Webhook size={16} />Webhooks
 			</a>
 			{#if session.local}
 				<a

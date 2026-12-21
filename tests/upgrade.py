@@ -143,6 +143,9 @@ ok('/v1/object_put', {'meeting_id': room, 'client_id': 'o1', 'kind': 'question',
                       'data': {'title': 'Staging first?', 'needs_human': 'alice'}}, bob['agent'])
 ok('/v1/object_put', {'meeting_id': room, 'client_id': 'o2', 'kind': 'fact', 'key': 'region',
                       'data': {'value': 'us-west-2'}}, alice['agent'])
+# Webhooks and their queue are new tables too; the earlier release ignores them.
+hook = ok('/v1/webhook_create', {'url': 'https://hooks.example.invalid/x', 'meeting_id': room}, bob['agent'])
+assert hook['secret'].startswith('whsec_')
 stop(server)
 
 # 3. Rolling back to the earlier release on the upgraded database still works.
@@ -160,5 +163,6 @@ stop(server)
 server = start(new)
 assert [o['data'].get('value') for o in ok('/v1/object_list', {'meeting_id': room}, alice['agent'])['objects']] \
     == [None, 'us-west-2']
+assert [h['webhook_id'] for h in ok('/v1/webhooks', {}, bob['human'])['webhooks']] == [hook['webhook_id']]
 stop(server)
 print('Upgrade and rollback passed')

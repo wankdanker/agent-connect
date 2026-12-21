@@ -41,6 +41,9 @@ impl App {
         let mut validation = Validation::new(Algorithm::RS256);
         validation.leeway = 0;
         validation.validate_nbf = true;
+        // Without this, a token that leaves out iss or aud would pass: one the provider issued
+        // for another application must not be accepted here.
+        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         validation.set_issuer(&[&self.issuer]);
         validation.set_audience(&[format!("{}/mcp", self.origin)]);
         let c = jsonwebtoken::decode::<V>(token, &key, &validation).ok()?.claims;

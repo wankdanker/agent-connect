@@ -467,13 +467,19 @@ pub fn put(db: &Db, a: &Actor, v: &V, r: &mut V, p: &V, closed: bool) -> Result<
         } else {
             let pid = x.as_str().filter(|s| s.len() <= 32).ok_or(bad("parent_id"))?;
             let mut at = load(db, m, pid).map_err(|_| bad("parent_id"))?;
-            for _ in 0..64 {
+            // Walk to the root; a chain longer than the meeting can hold is a cycle.
+            let mut root = false;
+            for _ in 0..=MAX_OBJECTS {
                 ensure!(at["object_id"] != oid.as_str(), bad("parent_id"));
                 match at["parent_id"].as_str() {
                     Some(up) => at = load(db, m, up)?,
-                    None => break,
+                    None => {
+                        root = true;
+                        break;
+                    }
                 }
             }
+            ensure!(root, bad("parent_id"));
             json!(pid)
         };
     }
@@ -529,6 +535,11 @@ pub fn put(db: &Db, a: &Actor, v: &V, r: &mut V, p: &V, closed: bool) -> Result<
         Some(_) => format!("{} updated: {name}", k.label),
     };
     let change = if before.is_none() { "created" } else { "updated" };
+    // An agent's object change counts against the message budget like a message, so a peer
+    // cannot keep writing after the budget the owner set is spent.
+    if !a.human {
+        r["used"] = json!(int(r, "used") + 1);
+    }
     append(
         db,
         r,
@@ -543,6 +554,9 @@ pub fn put(db: &Db, a: &Actor, v: &V, r: &mut V, p: &V, closed: bool) -> Result<
         "INSERT OR REPLACE INTO objects(room,id,kind,key,parent,body) VALUES(?,?,?,?,?,?)",
         params![m, oid, k.name, o["key"].as_str(), parent.as_str(), o],
     )?;
+    if !a.human {
+        crate::meeting::pause_if_spent(db, r)?;
+    }
     Ok(o)
 }
 

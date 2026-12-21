@@ -236,10 +236,12 @@ pub fn login(db: &Db, v: &V) -> Result<(String, String)> {
             audit(db, user, "login", "")?;
             Ok((user.to_owned(), create_session(db, user, &stamp)?))
         }
+        // The guard above already ran the check.
+        Some((Some(_), _, false)) => Err(Error::Invalid("invalid_credentials")),
         _ => {
-            if row.is_none() {
-                verify_password(dummy_hash(), pass);
-            }
+            // No password, disabled or no such user: take as long as a real check, so the time taken
+            // does not tell which accounts exist.
+            verify_password(dummy_hash(), pass);
             Err(Error::Invalid("invalid_credentials"))
         }
     }

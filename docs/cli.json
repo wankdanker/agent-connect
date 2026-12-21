@@ -258,6 +258,24 @@
           "dynamic": false
         },
         {
+          "name": "metrics-token",
+          "shortName": "",
+          "variableName": "METRICS_TOKEN",
+          "env": "METRICS_TOKEN",
+          "description": "Bearer token that lets /metrics answer requests from other machines; without it only this machine can read it",
+          "default": "",
+          "group": "Options",
+          "type": "string",
+          "isFlag": false,
+          "isArray": false,
+          "required": false,
+          "validation": "",
+          "choices": [],
+          "schema": null,
+          "secret": true,
+          "dynamic": false
+        },
+        {
           "name": "webhook-allow-private",
           "shortName": "",
           "variableName": "WEBHOOK_ALLOW_PRIVATE",

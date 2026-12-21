@@ -5,7 +5,7 @@
 use super::{App, Shared, err};
 use agent_connect_core::store::audit;
 use agent_connect_core::{Actor, accounts, hash, now};
-use axum::extract::{Query, State};
+use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -15,6 +15,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::net::SocketAddr;
 
 const SCOPE: &str = "connect:agent";
 const ACCESS_TTL: i64 = 3600;
@@ -191,8 +192,13 @@ pub fn set_redirect_uris(list: Vec<String>) {
 fn redirect_uris() -> &'static [String] {
     REDIRECT_URIS.get().map_or(&[], Vec::as_slice)
 }
-async fn register(State(app): State<Shared>, Json(v): Json<V>) -> Reply {
-    if throttle(&app, "register", 60) {
+async fn register(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Json(v): Json<V>,
+) -> Reply {
+    if throttle(&app, &format!("register@{}", super::client(&h, peer)), 20) || throttle(&app, "register", 60) {
         return Err(err(429, "rate_limit"));
     }
     let uris = v["redirect_uris"].as_array().filter(|x| !x.is_empty() && x.len() <= 8).ok_or_else(invalid)?;
@@ -208,10 +214,18 @@ async fn register(State(app): State<Shared>, Json(v): Json<V>) -> Reply {
     }
     let id = nonce("client_");
     let db = app.db.lock().unwrap();
-    // Reclaim abandoned registrations before enforcing the global cap.
-    db.execute("DELETE FROM oauth_clients WHERE created < unixepoch()-7776000
-        AND id NOT IN (SELECT client FROM oauth_grants UNION SELECT client FROM oauth_codes UNION SELECT client FROM oauth_requests)",[]).map_err(internal)?;
-    if db.query_row("SELECT count(*) FROM oauth_clients", [], |r| r.get::<_, i64>(0)).map_err(internal)? >= 10000 {
+    // Reclaim abandoned registrations before enforcing the global cap. At the cap, also
+    // reclaim those over an hour old with no sign-in under way or granted, so a flood of
+    // registrations cannot shut out new clients for months.
+    let unused = "id NOT IN (SELECT client FROM oauth_grants UNION SELECT client FROM oauth_codes UNION SELECT client FROM oauth_requests)";
+    db.execute(&format!("DELETE FROM oauth_clients WHERE created < unixepoch()-7776000 AND {unused}"), [])
+        .map_err(internal)?;
+    let count = |db: &Connection| db.query_row("SELECT count(*) FROM oauth_clients", [], |r| r.get::<_, i64>(0));
+    if count(&db).map_err(internal)? >= 10000 {
+        db.execute(&format!("DELETE FROM oauth_clients WHERE created < unixepoch()-3600 AND {unused}"), [])
+            .map_err(internal)?;
+    }
+    if count(&db).map_err(internal)? >= 10000 {
         return Err(err(429, "registration_limit"));
     }
     db.execute("INSERT INTO oauth_clients VALUES(?,?,?,unixepoch())", params![id, name, v["redirect_uris"]])
@@ -227,8 +241,13 @@ fn validate_target(app: &App, p: &Fields) -> std::result::Result<(), Response> {
     }
     Ok(())
 }
-async fn authorize(State(app): State<Shared>, Query(p): Query<Fields>) -> Reply {
-    if throttle(&app, "authorize", 180) {
+async fn authorize(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Query(p): Query<Fields>,
+) -> Reply {
+    if throttle(&app, &format!("authorize@{}", super::client(&h, peer)), 60) || throttle(&app, "authorize", 1800) {
         return Err(err(429, "rate_limit"));
     }
     validate_target(&app, &p)?;
@@ -303,12 +322,29 @@ async fn consent(State(app): State<Shared>, h: HeaderMap, Json(v): Json<V>) -> R
 fn invalid_grant() -> Response {
     bad("invalid_grant")
 }
-async fn exchange(State(app): State<Shared>, Form(p): Form<Fields>) -> Reply {
-    if throttle(&app, "token", 600) {
+/// The token endpoint. Only failed requests count towards its limit, per caller: codes and
+/// refresh tokens cannot be guessed, and someone sending junk must not stop every agent from
+/// renewing its access.
+async fn exchange(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Form(p): Form<Fields>,
+) -> Reply {
+    let failed = format!("oauth/token-failed@{}", super::client(&h, peer));
+    if app.over(&failed, 60) {
         return Err(err(429, "rate_limit"));
     }
-    validate_target(&app, &p)?;
-    let client = field(&p, "client_id");
+    let r = issue(&app, &p);
+    if r.is_err() {
+        let _ = app.throttle(failed, 0);
+    }
+    r
+}
+
+fn issue(app: &App, p: &Fields) -> Reply {
+    validate_target(app, p)?;
+    let client = field(p, "client_id");
     if client.is_empty() {
         return Err(bad("invalid_client"));
     }
@@ -316,22 +352,22 @@ async fn exchange(State(app): State<Shared>, Form(p): Form<Fields>) -> Reply {
     let tx = db.transaction().map_err(internal)?;
     let access = nonce("aca_");
     let refresh = nonce("acr_");
-    let aud = resource(&app);
-    match field(&p, "grant_type") {
+    let aud = resource(app);
+    match field(p, "grant_type") {
         "authorization_code" => {
-            let key = hash(field(&p, "code"));
-            let verifier = field(&p, "code_verifier");
+            let key = hash(field(p, "code"));
+            let verifier = field(p, "code_verifier");
             if !(43..=128).contains(&verifier.len())
                 || !verifier.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._~".contains(&c))
             {
                 return Err(invalid_grant());
             }
             let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-            let redirect = field(&p, "redirect_uri");
+            let redirect = field(p, "redirect_uri");
             let (user,identity):(String,String)=tx.query_row(
                 "SELECT user,identity_hash FROM oauth_codes WHERE hash=? AND client=? AND redirect=? AND challenge=? AND resource=? AND expires>unixepoch()",
                 params![key,client,redirect,challenge,aud],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(internal)?.ok_or_else(invalid_grant)?;
-            if !active(&app, &tx, &user, &identity) || !allowed_redirect(redirect) {
+            if !active(app, &tx, &user, &identity) || !allowed_redirect(redirect) {
                 return Err(invalid_grant());
             }
             tx.execute("DELETE FROM oauth_codes WHERE hash=?", [key]).map_err(internal)?;
@@ -353,7 +389,7 @@ async fn exchange(State(app): State<Shared>, Form(p): Form<Fields>) -> Reply {
             .map_err(internal)?;
         }
         "refresh_token" => {
-            let key = hash(field(&p, "refresh_token"));
+            let key = hash(field(p, "refresh_token"));
             let spent:Option<String>=tx.query_row("SELECT g.id FROM oauth_spent s JOIN oauth_grants g ON g.id=s.grant_id WHERE s.hash=? AND g.client=?",[&key,client],|r|r.get(0)).optional().map_err(internal)?;
             if let Some(id) = spent {
                 release(&tx, &id).map_err(internal)?;
@@ -364,7 +400,7 @@ async fn exchange(State(app): State<Shared>, Form(p): Form<Fields>) -> Reply {
             let (id,user,identity,redirect):(String,String,String,String)=tx.query_row(
                 "SELECT id,user,identity_hash,redirect FROM oauth_grants WHERE refresh_hash=? AND client=? AND resource=? AND expires>unixepoch()",
                 params![key,client,aud],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(internal)?.ok_or_else(invalid_grant)?;
-            if !active(&app, &tx, &user, &identity) || !allowed_redirect(&redirect) {
+            if !active(app, &tx, &user, &identity) || !allowed_redirect(&redirect) {
                 return Err(invalid_grant());
             }
             tx.execute("INSERT INTO oauth_spent VALUES(?,?)", params![key, id]).map_err(internal)?;

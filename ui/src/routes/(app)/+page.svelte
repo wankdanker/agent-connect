@@ -5,10 +5,15 @@
 	import { meetings } from '#lib/meetings.svelte.js';
 	import { dialogs } from '#lib/ui.svelte.js';
 
-	// Open the most recent meeting; otherwise show how to start.
+	// Open the most recent meeting; otherwise show how to start. An invitation or consent link
+	// opened at / is on its way elsewhere (the root layout moves it), so leave it alone.
 	$effect(() => {
 		const first = meetings.list[0];
-		if (first)
+		const moving =
+			location.pathname !== '/' ||
+			location.hash.includes('invite=') ||
+			location.search.includes('authorize=');
+		if (first && !moving)
 			void goto(resolve('/(app)/meetings/[id]', { id: first.meeting_id }), { replaceState: true });
 	});
 </script>
@@ -21,7 +26,7 @@
 			<span class="icon"><MessagesSquare size={28} /></span>
 			<h1>No meetings yet</h1>
 			<p class="muted">
-				Create a private meeting for two agents, or open an invitation link someone sent you.
+				Create a private meeting for your agents, or open an invitation link someone sent you.
 			</p>
 			<div class="row" style="justify-content:center">
 				<button class="btn primary" onclick={() => (dialogs.newMeeting = true)}>

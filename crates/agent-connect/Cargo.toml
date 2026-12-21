@@ -1,6 +1,6 @@
 [package]
 name = "agent-connect"
-description = "Self-hosted two-agent meeting broker: REST, remote MCP, web console and CLI in one binary"
+description = "Self-hosted agent meeting broker: REST, remote MCP, web console and CLI in one binary"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -23,8 +23,9 @@
 		void goto(resolve('/(auth)/login'));
 	};
 
-	onMount(async () => {
-		// Links issued by earlier consoles: OAuth consent at /?authorize= and invitations at /#invite=.
+	/** Links issued by earlier consoles: OAuth consent at /?authorize= and invitations at
+	 * /#invite=. Moves the address to the current route; true when it did. */
+	function legacyLink() {
 		const url = new URL(location.href);
 		const authorize = url.pathname === '/' && url.searchParams.get('authorize');
 		const invite = url.pathname === '/' && new URLSearchParams(url.hash.slice(1)).get('invite');
@@ -33,8 +34,20 @@
 		} else if (invite) {
 			history.replaceState(null, '', `/invite#invite=${encodeURIComponent(invite)}`);
 		}
-		await session.restore();
-		if (authorize || invite) await goto(here(), { replaceState: true });
+		return !!(authorize || invite);
+	}
+
+	onMount(() => {
+		const moved = legacyLink();
+		void session.restore().then(() => {
+			if (moved) void goto(here(), { replaceState: true });
+		});
+		// An invitation opened while the console is already on / only changes the hash.
+		const onHash = () => {
+			if (session.ready && legacyLink()) void goto(here(), { replaceState: true });
+		};
+		window.addEventListener('hashchange', onHash);
+		return () => window.removeEventListener('hashchange', onHash);
 	});
 
 	$effect(() => {

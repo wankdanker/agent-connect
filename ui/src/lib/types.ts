@@ -26,6 +26,8 @@ export interface Meeting {
 	retention_days: number;
 	max_messages: number;
 	max_consecutive: number;
+	/** Agents besides the owner's that may join; 0 is any number. Missing on older meetings: 1. */
+	max_participants?: number;
 	minutes: number;
 	deadline: number | null;
 	used: number;
@@ -180,4 +182,5 @@ export interface Limits {
 	minutes: number;
 	messages: number;
 	consecutive: number;
+	participants: number;
 }

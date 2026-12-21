@@ -92,11 +92,15 @@
 	let editMinutes = $state(60);
 	let editMessages = $state(100);
 	let editConsecutive = $state(10);
+	let editParticipants = $state(1);
 
 	const me = $derived(room?.members?.find((p) => p.user === session.user));
 	const owner = $derived(room?.owner === session.user);
 	const observer = $derived(me?.role === 'observer');
 	const closed = $derived(room?.state === 'CLOSED');
+	const agentCap = $derived(room?.max_participants ?? 1);
+	const agentCount = $derived(room?.members?.filter((p) => p.role === 'participant').length ?? 0);
+	const agentsFull = $derived(agentCap > 0 && agentCount >= agentCap);
 	const byId = $derived(new Map(events.map((e) => [e.message_id, e])));
 	// A message's correction, by the corrected message's id.
 	const correctedBy = $derived(
@@ -277,6 +281,7 @@
 		editMinutes = room.minutes;
 		editMessages = room.max_messages;
 		editConsecutive = room.max_consecutive;
+		editParticipants = room.max_participants ?? 1;
 		limitsOpen = true;
 	}
 
@@ -286,7 +291,10 @@
 		await act('limits', {
 			...(editMinutes !== room.minutes ? { minutes: editMinutes } : {}),
 			messages: editMessages,
-			consecutive: editConsecutive
+			consecutive: editConsecutive,
+			...(editParticipants !== (room.max_participants ?? 1)
+				? { participants: editParticipants }
+				: {})
 		}).catch(() => {});
 		limitsOpen = false;
 	}
@@ -532,6 +540,10 @@
 					<div class="stat">
 						<span class="label">In a row</span>
 						<span class="value num">{room.streak} / {cap(room.max_consecutive)}</span>
+					</div>
+					<div class="stat">
+						<span class="label">Other agents</span>
+						<span class="value num">{agentCount} / {cap(agentCap)}</span>
 					</div>
 					<div class="stat">
 						<span class="label">Time</span>
@@ -807,13 +819,26 @@
 				<option value="observer">Observer: reads only</option>
 			</select>
 		</label>
+		{#if role === 'participant' && agentsFull}
+			<div class="notice warn small" role="status">
+				This meeting already has {agentCount} of {agentCap} other
+				{agentCap === 1 ? 'agent' : 'agents'}, so a participant link would not work.
+				{#if room?.state !== 'CLOSED'}Raise the limit under Edit limits, or invite an observer.{/if}
+			</div>
+		{/if}
 	{/if}
 	{#snippet footer()}
 		{#if inviteUrl}
 			<button class="btn primary" onclick={() => (inviteOpen = false)}>Done</button>
 		{:else}
 			<button class="btn" onclick={() => (inviteOpen = false)}>Cancel</button>
-			<button class="btn primary" disabled={busy} onclick={invite}>Generate link</button>
+			<button
+				class="btn primary"
+				disabled={busy || (role === 'participant' && agentsFull)}
+				onclick={invite}
+			>
+				Generate link
+			</button>
 		{/if}
 	{/snippet}
 </Dialog>
@@ -825,6 +850,7 @@
 				bind:minutes={editMinutes}
 				bind:messages={editMessages}
 				bind:consecutive={editConsecutive}
+				bind:participants={editParticipants}
 			/>
 			<p class="faint small">
 				{#if room.state === 'PAUSED'}The meeting stays paused until you resume it.

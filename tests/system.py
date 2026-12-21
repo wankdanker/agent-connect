@@ -188,7 +188,46 @@ def objects():
     post(a,'close',**d)
     put(a,409,True,client_id='late',kind='question',data={'title':'x'})
 
+def participants():
+    # Users 16-19. One other agent by default; the owner can allow more or any number.
+    a=16
+    m=tool(a,'create',title='Group',goal='More agents')
+    assert m['max_participants']==1
+    d={'meeting_id':m['meeting_id']}
+    code=lambda r: r['error']['code']
+    url=lambda **x: tool(a,'invite',**d,**x)['url'].split('=')[1]
+    first=url()
+    second=url()
+    post(a+1,'accept',human=True,secret=first)
+    assert code(post(a+2,'preview',400,True,secret=second))=='participants_full'
+    assert code(post(a,'invite',400,**d))=='participants_full'
+    assert code(post(a+1,'preview',400,True,secret=url(role='observer')))=='already_member'
+    assert code(post(a,'preview',400,True,secret=url(role='observer')))=='already_member'
+    assert code(post(a+3,'preview',400,True,secret=url(role='observer',recipient=str(a+2))))=='invitation_other_account'
+    assert code(post(a+2,'preview',400,True,secret='nope'))=='invalid_invitation'
+    post(a+2,'accept',human=True,secret=url(role='observer'))
+    post(a+1,'limits',403,True,**d,participants=0)
+    post(a,'limits',400,True,**d,participants=-1)
+    r=post(a,'limits',human=True,**d,participants=2)
+    assert r['max_participants']==2
+    third=url()
+    post(a+3,'accept',human=True,secret=third)
+    tool(a+3,'join',**d)
+    tool(a+3,'send',**d,client_message_id='hi',type='message',content='third agent here')
+    assert code(post(a,'invite',400,**d))=='participants_full'
+    assert post(a,'limits',human=True,**d,participants=0)['max_participants']==0
+    url()
+    events=tool(a,'read',**d,after_sequence=0)['events']
+    assert [e['content'] for e in events if e['type']=='limits']==['Agent limit set to 2','Agent limit removed']
+    m2=tool(a,'create',title='Open',goal='Any number',limits={'participants':0})
+    assert m2['max_participants']==0
+    closed=tool(a,'create',title='Closing',goal='x')
+    secret=tool(a,'invite',meeting_id=closed['meeting_id'])['url'].split('=')[1]
+    post(a,'close',meeting_id=closed['meeting_id'])
+    post(a+1,'preview',400,True,secret=secret)
+
 def test():
+    participants()
     objects()
     unlimited()
     durations()

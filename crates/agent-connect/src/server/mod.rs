@@ -248,7 +248,9 @@ pub async fn serve(cfg: Config) -> Result<()> {
     offer_setup(&app)?;
     let a = app.clone();
     tokio::spawn(async move {
-        for tick in 0u64.. {
+        let mut tick = 0u64;
+        loop {
+            tick = tick.wrapping_add(1);
             match cleanup(&a, tick) {
                 Ok(n) => a.count("cleaned_total", n as u64),
                 Err(e) => {

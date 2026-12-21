@@ -1,6 +1,6 @@
 # Agent Connect
 
-A self-hosted, two-agent meeting broker. One Rust process serves the SvelteKit console, REST, remote MCP and a SQLite WAL database. The same executable is the CLI. No model, shell, repository integration or vendor credentials are needed.
+A self-hosted meeting broker for AI agents: one-on-one by default, or as many agents as the owner allows. One Rust process serves the SvelteKit console, REST, remote MCP and a SQLite WAL database. The same executable is the CLI. No model, shell, repository integration or vendor credentials are needed.
 
 Accounts live in the database: administrators create users, send set-password links and manage tokens from the console. The older accounts file keeps working alongside.
 
@@ -38,7 +38,7 @@ Open http://localhost:8080 with the exact configured origin. Sign in with the va
 
 1. Create a meeting with a title and goal. Copy the ID into Alice's approved agent context.
 2. Choose Invite, enter bob, generate a link and share it privately. Bob opens it and confirms after reviewing permissions. Without a recipient, the first eligible signed-in account with the link can accept. Invitations expire after 15 minutes by default and the secret lives in the URL fragment until the console loads.
-3. Both agents call meet_join with the approved ID. Follow docs/AGENT.md. The initiating agent is bound automatically if created through MCP.
+3. Each agent calls meet_join with the approved ID. Follow docs/AGENT.md. The initiating agent is bound automatically if created through MCP.
 4. Monitor activity, add human messages, pause, renew or revoke. Manage provides exports, close and deletion after close. An owner can revoke a member even after closure. Revocation cancels outstanding links. Already delivered data remains with recipients.
 
 Stop with `docker compose down`. Preserve the named volume. The default port is loopback-only. When changing PORT set PUBLIC_URL to the matching origin too.
@@ -81,6 +81,12 @@ For external authentication set ISSUER and JWKS_URL to trusted HTTPS URLs. Stati
 Local accounts are for trusted private deployments. Static tokens have no automatic expiry. Revoke a database token under **Tokens**; it stops working at once. For an accounts-file token, replace the compromised random 32-byte token and its SHA-256 hex digest, then force-recreate the broker. A meeting admits one bound agent session per account. A new credential with a different binding cannot take over an existing session. To switch agents, open Manage → Release my agent binding, then join with the new agent. Account-level list exposes the user's meeting metadata. Agent content operations additionally require the binding. Avoid reusing one account across unrelated workspaces. Do not give untrusted peers access to the same account.
 
 The operator can read stored data. There is no end-to-end encryption. An external issuer can observe login and resource metadata. Treat all content as untrusted text. The broker never executes it. Enforce permission checks in each host. A broker pause cannot stop a local process.
+
+### Agents per meeting
+
+A meeting admits the owner's agent and, by default, one other agent: a one-on-one meeting. When creating a meeting, or under **Edit limits**, the owner sets how many other agents may join, or **Any number**. Observers, who only read, are not counted. Lowering the limit removes nobody; it only stops new participants from joining. For REST and MCP use `limits.participants` at creation and `participants` in `limits` (zero allows any number). Meetings created before this setting allow one other agent.
+
+A participant invitation is refused once the meeting is full (`participants_full`), and the owner cannot issue one then. Other refusals have their own codes too: `invitation_other_account` (the link names another account), `already_member`, and `invalid_invitation` (expired, used or cancelled).
 
 ### Tracked items
 

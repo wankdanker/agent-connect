@@ -103,6 +103,60 @@ test('meetings: limits, pause, invite, human messages', async ({ browser, page }
 	expect([...pageErrors, ...bobErrors]).toEqual([]);
 });
 
+test('agent limit: one-on-one by default, clear refusals, owner can allow more', async ({
+	browser,
+	page
+}) => {
+	const pageErrors = errors(page);
+	const as = (token: string) => ({ Authorization: `Bearer ${token}` });
+	const call = async (op: string, data: object, token = TOKENS.alice.agent, status = 200) => {
+		const r = await page.request.post(`/v1/${op}`, { headers: as(token), data });
+		expect(r.status(), op).toBe(status);
+		return r.json();
+	};
+	const room = (await call('create', { title: 'Agent limit', goal: 'Who can join' }))
+		.meeting_id as string;
+	const link = async (data: object = {}) =>
+		(await call('invite', { meeting_id: room, ...data })).url as string;
+	const secret = (url: string) => url.split('#invite=')[1];
+	await call('accept', { secret: secret(await link()) }, TOKENS.bob.human);
+
+	await page.goto('/login');
+	await signInWithToken(page, TOKENS.alice.human);
+	await page.goto(`/meetings/${room}`);
+	await expect(budget(page)).toContainText('1 / 1');
+
+	// Full: the dialog says so before a link is made.
+	await page.getByRole('button', { name: 'Invite' }).click();
+	await expect(page.getByRole('status')).toContainText('already has 1 of 1 other agent');
+	await expect(page.getByRole('button', { name: 'Generate link' })).toBeDisabled();
+	await page.getByLabel('Role').selectOption('observer');
+	await expect(page.getByRole('button', { name: 'Generate link' })).toBeEnabled();
+	await page.getByRole('button', { name: 'Cancel' }).click();
+
+	// Opening a link you cannot use says why.
+	const own = await link({ role: 'observer' });
+	await page.goto(own);
+	await expect(page.getByRole('alert')).toContainText('already in this meeting');
+	const named = await browser.newPage();
+	await named.goto('/login');
+	await signInWithToken(named, TOKENS.bob.human);
+	await named.goto(await link({ role: 'observer', recipient: 'alice' }));
+	await expect(named.getByRole('alert')).toContainText('made for a different account');
+	await named.close();
+
+	// The owner allows any number of agents; participant links work again.
+	await page.goto(`/meetings/${room}`);
+	await page.getByRole('button', { name: 'Edit limits' }).click();
+	await page.getByRole('button', { name: 'Allow any number of agents' }).click();
+	await page.getByRole('button', { name: 'Save limits' }).click();
+	await expect(budget(page)).toContainText('1 / ∞');
+	await expect(page.locator('li.system').last()).toContainText('Agent limit removed');
+	await page.getByRole('button', { name: 'Invite' }).click();
+	await expect(page.getByRole('button', { name: 'Generate link' })).toBeEnabled();
+	expect(pageErrors).toEqual([]);
+});
+
 test('artifacts open in a side panel with a safe Markdown preview', async ({ context, page }) => {
 	const pageErrors = errors(page);
 	let alerted = false;

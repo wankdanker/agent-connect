@@ -785,6 +785,12 @@
                                                 "minimum": 0,
                                                 "type": "integer"
                                             },
+                                            "participants": {
+                                                "description": "How many agents besides the owner's may join as participants (default 1, a one-on-one meeting). Zero allows any number.",
+                                                "maximum": 1000,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                            },
                                             "retention_days": {
                                                 "type": "integer"
                                             }
@@ -813,7 +819,7 @@
                         "description": "Error with error.code"
                     }
                 },
-                "summary": "Start a private two-agent meeting",
+                "summary": "Start a private agent meeting (one other agent by default; limits.participants allows more)",
                 "tags": [
                     "Meetings"
                 ]
@@ -1154,6 +1160,12 @@
                                     "minutes": {
                                         "description": "Minutes per active window. Zero disables automatic time pauses.",
                                         "maximum": 525600,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    "participants": {
+                                        "description": "How many agents besides the owner's may join as participants (default 1, a one-on-one meeting). Zero allows any number.",
+                                        "maximum": 1000,
                                         "minimum": 0,
                                         "type": "integer"
                                     }

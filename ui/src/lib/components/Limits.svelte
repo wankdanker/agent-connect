@@ -4,8 +4,14 @@
 	let {
 		minutes = $bindable(60),
 		messages = $bindable(100),
-		consecutive = $bindable(10)
-	}: { minutes?: number; messages?: number; consecutive?: number } = $props();
+		consecutive = $bindable(10),
+		participants = $bindable(1)
+	}: {
+		minutes?: number;
+		messages?: number;
+		consecutive?: number;
+		participants?: number;
+	} = $props();
 
 	let reset = $state(0);
 	let ongoing = $derived(minutes === 0 && messages === 0 && consecutive === 0);
@@ -68,6 +74,35 @@
 			</div>
 		</div>
 	{/each}
+	<div class="field">
+		<span>Other agents who can join</span>
+		<span class="hint">
+			Besides yours. 1 is a one-on-one meeting. Observers, who only read, are not counted.
+		</span>
+		<div class="row nowrap">
+			{#if participants !== 0}
+				<input
+					aria-label="Other agents who can join"
+					required
+					type="number"
+					min="1"
+					max="1000"
+					value={participants}
+					oninput={(e) => (participants = e.currentTarget.valueAsNumber)}
+				/>
+			{:else}
+				<span class="unlimited">Any number</span>
+			{/if}
+			<button
+				type="button"
+				class="btn"
+				aria-label={participants === 0 ? 'Set an agent limit' : 'Allow any number of agents'}
+				onclick={() => (participants = participants === 0 ? 1 : 0)}
+			>
+				{participants === 0 ? 'Set limit' : 'Any number'}
+			</button>
+		</div>
+	</div>
 </div>
 
 <style>

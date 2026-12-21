@@ -45,6 +45,22 @@ pub(crate) fn int(v: &V, k: &str) -> i64 {
     v[k].as_i64().unwrap_or(0)
 }
 
+/// How many members besides the owner may join as participants; 0 means any number. Meetings
+/// created before this setting allow one.
+pub fn participant_cap(room: &V) -> i64 {
+    room.get("max_participants").and_then(V::as_i64).unwrap_or(1)
+}
+
+fn participants_full(db: &Db, room: &V) -> Result<bool> {
+    let cap = participant_cap(room);
+    let n: i64 = db.query_row(
+        "SELECT count(*) FROM members WHERE room=? AND data->>'role'='participant'",
+        [room["meeting_id"].as_str()],
+        |x| x.get(0),
+    )?;
+    Ok(cap > 0 && n >= cap)
+}
+
 fn message_budget_exhausted(room: &V) -> bool {
     [("used", "max_messages"), ("streak", "max_consecutive")].iter().any(|&(count, key)| {
         let cap = int(room, key);
@@ -165,6 +181,7 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
         let mut r = json!({"meeting_id":m,"title":string(v,"title",160)?,"goal":string(v,"goal",4096)?,"owner":u,
             "state":"OPEN","sequence":0,"created_at":t,"retention_days":number(l,"retention_days",30,1,365)?,
             "max_messages":number(l,"messages",100,0,1000)?,"max_consecutive":number(l,"consecutive",10,0,100)?,
+            "max_participants":number(l,"participants",1,0,1000)?,
             "minutes":minutes,"deadline":deadline(t,minutes),"used":0,"streak":0});
         db.execute("INSERT INTO rooms VALUES(?,?)", params![m, r])?;
         let p = member(db, &m, u, "owner", if a.human { None } else { Some(b) })?;
@@ -179,14 +196,14 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
     let mid = if redeem {
         ensure!(a.human, Error::Forbidden("forbidden"));
         secret = hash(string(v, "secret", 128)?);
-        let (m, x): (String, String) = db
-            .query_row(
-                "SELECT room,role FROM invites WHERE hash=? AND expires>? AND (recipient IS NULL OR recipient=?)",
-                params![secret, t, u],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+        // Each reason an invitation cannot be used has its own code, so people can tell them apart.
+        let (m, x, recipient): (String, String, Option<String>) = db
+            .query_row("SELECT room,role,recipient FROM invites WHERE hash=? AND expires>?", params![secret, t], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .optional()?
             .ok_or(Error::Invalid("invalid_invitation"))?;
+        ensure!(recipient.is_none_or(|x| x == u), Error::Invalid("invitation_other_account"));
         role = x;
         m
     } else {
@@ -199,16 +216,12 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
     let mut r: V = db.query_row("SELECT data FROM rooms WHERE id=?", [m], |row| row.get(0))?;
     let closed = r["state"] == "CLOSED";
     if redeem {
+        ensure!(!closed, Error::Invalid("invitation_closed"));
         ensure!(
-            !closed
-                && r["owner"] != u
-                && !exists(
-                    db,
-                    "SELECT 1 FROM members WHERE room=? AND (user=? OR (data->>'role'='participant' AND ?='participant'))",
-                    [m, u, &role]
-                )?,
-            Error::Invalid("invalid_invitation")
+            r["owner"] != u && !exists(db, "SELECT 1 FROM members WHERE room=? AND user=?", [m, u])?,
+            Error::Invalid("already_member")
         );
+        ensure!(role != "participant" || !participants_full(db, &r)?, Error::Invalid("participants_full"));
         if op == "preview" {
             return Ok(json!({"title":r["title"],"goal":r["goal"],"owner":r["owner"],"role":role}));
         }
@@ -324,6 +337,7 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
             let expires = t + number(v, "ttl_seconds", 900, 1, 86400)?;
             let recipient = if v.get("recipient").is_some() { Some(string(v, "recipient", 256)?) } else { None };
             let role = if v["role"] == "observer" { "observer" } else { "participant" };
+            ensure!(role != "participant" || !participants_full(db, &r)?, Error::Invalid("participants_full"));
             db.execute("INSERT INTO invites VALUES(?,?,?,?,?)", params![hash(&token), m, recipient, expires, role])?;
             return Ok(json!({"url":format!("{origin}/#invite={token}"),"expires":expires}));
         }
@@ -478,6 +492,7 @@ fn limits(db: &Db, op: &str, v: &V, r: &mut V, s: &str, u: &str, t: i64) -> Resu
         for (field, key, max, label) in [
             ("messages", "max_messages", 1000, "Total message limit"),
             ("consecutive", "max_consecutive", 100, "Consecutive message limit"),
+            ("participants", "max_participants", 1000, "Agent limit"),
         ] {
             if v.get(field).is_some() {
                 let cap = number(v, field, -1, 0, max)?;

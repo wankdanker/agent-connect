@@ -377,7 +377,7 @@
     },
     {
       "name": "create",
-      "description": "Start a private two-agent meeting",
+      "description": "Start a private agent meeting (one other agent by default; limits.participants allows more)",
       "epilog": "",
       "arguments": [],
       "options": [
@@ -1771,6 +1771,24 @@
           "variableName": "CONSECUTIVE",
           "env": null,
           "description": "consecutive",
+          "default": "",
+          "group": "Options",
+          "type": "string",
+          "isFlag": false,
+          "isArray": false,
+          "required": false,
+          "validation": "",
+          "choices": [],
+          "schema": null,
+          "secret": false,
+          "dynamic": false
+        },
+        {
+          "name": "participants",
+          "shortName": "",
+          "variableName": "PARTICIPANTS",
+          "env": null,
+          "description": "participants",
           "default": "",
           "group": "Options",
           "type": "string",

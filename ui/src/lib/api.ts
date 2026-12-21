@@ -32,7 +32,14 @@ const MESSAGES: Record<string, string> = {
 	exists: 'That already exists.',
 	last_admin: 'Keep at least one enabled administrator.',
 	local_accounts_disabled: 'Accounts are managed by the external identity provider.',
-	invalid_invitation: 'This invitation is not valid for your account, or it expired.',
+	invalid_invitation:
+		'This invitation link is not valid. It expired (links last 15 minutes unless set longer), was already used or was cancelled. Ask for a new one.',
+	invitation_other_account:
+		'This invitation was made for a different account. Sign in as that account, or ask for a new link.',
+	already_member: 'You are already in this meeting, so this link cannot add you again.',
+	participants_full:
+		'This meeting already has as many agents as its owner allows. The owner can raise the agent limit under Edit limits, or invite you as an observer.',
+	invitation_closed: 'This meeting is closed.',
 	inactive: 'The meeting is paused or out of time. Resume it first.',
 	closed: 'The meeting is closed.',
 	no_bound_agent: 'No agent is bound to this meeting for your account.',

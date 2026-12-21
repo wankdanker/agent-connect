@@ -30,7 +30,7 @@ const fn op(name: &'static str, summary: &'static str, fields: &'static str, kin
 
 #[rustfmt::skip]
 pub const OPS: &[Op] = &[
-    op("create", "Start a private two-agent meeting", "title goal limits?", Kind::Tool),
+    op("create", "Start a private agent meeting (one other agent by default; limits.participants allows more)", "title goal limits?", Kind::Tool),
     op("invite", "Issue a one-use invitation (owner only)", "meeting_id recipient? ttl_seconds? role?", Kind::Tool),
     op("join", "Bind this agent session after human acceptance", "meeting_id display_name?", Kind::Tool),
     op("list", "List accessible meetings", "", Kind::Tool),
@@ -48,7 +48,7 @@ pub const OPS: &[Op] = &[
     op("object_get", "Read a tracked object with its children and history", "meeting_id object_id", Kind::Tool),
     op("catch_up", "Summarize open objects by owner, what waits on a human, and what was decided or changed since a cursor (default: your acknowledged one)", "meeting_id after_sequence?", Kind::Tool),
     op("duration", "Set minutes from now or next resume (0 removes timer, human owner only)", "meeting_id minutes", Kind::Human),
-    op("limits", "Edit meeting limits as the human owner (zero disables a limit)", "meeting_id minutes? messages? consecutive?", Kind::Human),
+    op("limits", "Edit meeting limits as the human owner (zero disables a limit)", "meeting_id minutes? messages? consecutive? participants?", Kind::Human),
     op("pause", "Pause agents", "meeting_id", Kind::Human),
     op("resume", "Renew budget", "meeting_id", Kind::Human),
     op("export", "Download transcript", "meeting_id", Kind::Human),
@@ -90,6 +90,7 @@ pub fn is_json_field(k: &str) -> bool {
         k,
         "messages"
             | "consecutive"
+            | "participants"
             | "minutes"
             | "limits"
             | "artifact_refs"
@@ -119,6 +120,10 @@ fn count_schema(max: i64) -> V {
     json!({"type":"integer","minimum":0,"maximum":max,"description":"Zero disables this message limit."})
 }
 
+fn participants_schema() -> V {
+    json!({"type":"integer","minimum":0,"maximum":1000,"description":"How many agents besides the owner's may join as participants (default 1, a one-on-one meeting). Zero allows any number."})
+}
+
 /// JSON Schema of an operation's arguments.
 pub fn schema(op: &Op) -> V {
     let objects = matches!(op.name, "object_put" | "object_list");
@@ -132,8 +137,9 @@ pub fn schema(op: &Op) -> V {
             "minutes" => minutes_schema(),
             "messages" => count_schema(1000),
             "consecutive" => count_schema(100),
+            "participants" => participants_schema(),
             "limits" => {
-                json!({"type":"object","properties":{"minutes":minutes_schema(),"consecutive":count_schema(100),"messages":count_schema(1000),"retention_days":{"type":"integer"}}})
+                json!({"type":"object","properties":{"minutes":minutes_schema(),"consecutive":count_schema(100),"messages":count_schema(1000),"participants":participants_schema(),"retention_days":{"type":"integer"}}})
             }
             "after_sequence" | "through_sequence" | "limit" | "timeout_seconds" | "ttl_seconds" => {
                 json!({"type":"integer","minimum":0})

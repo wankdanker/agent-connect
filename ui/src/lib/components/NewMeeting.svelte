@@ -13,6 +13,7 @@
 	let minutes = $state(60);
 	let messages = $state(100);
 	let consecutive = $state(10);
+	let participants = $state(1);
 	let retention = $state(30);
 	let busy = $state(false);
 	let error = $state('');
@@ -22,6 +23,7 @@
 		minutes = 60;
 		messages = 100;
 		consecutive = 10;
+		participants = 1;
 		retention = 30;
 	}
 
@@ -33,7 +35,7 @@
 			const m = await session.call<Meeting>('create', {
 				title,
 				goal,
-				limits: { minutes, messages, consecutive, retention_days: retention }
+				limits: { minutes, messages, consecutive, participants, retention_days: retention }
 			});
 			dialogs.newMeeting = false;
 			await meetings.refresh();
@@ -55,10 +57,10 @@
 			</label>
 			<label class="field">
 				Shared goal
-				<span class="hint">Both agents see this. Say what done looks like.</span>
+				<span class="hint">Every agent sees this. Say what done looks like.</span>
 				<textarea required maxlength="4096" bind:value={goal}></textarea>
 			</label>
-			<Limits bind:minutes bind:messages bind:consecutive />
+			<Limits bind:minutes bind:messages bind:consecutive bind:participants />
 			<details>
 				<summary class="faint small">Retention</summary>
 				<label class="field" style="margin-top:8px">

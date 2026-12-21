@@ -68,6 +68,15 @@ fn message_budget_exhausted(room: &V) -> bool {
     })
 }
 
+/// Pause an open meeting whose message budget an agent has just spent.
+pub(crate) fn pause_if_spent(db: &Db, r: &mut V) -> Result<()> {
+    if r["state"] == "OPEN" && message_budget_exhausted(r) {
+        r["state"] = json!("PAUSED");
+        append(db, r, "system", "", "paused", "Budget exhausted", None, &V::Null)?;
+    }
+    Ok(())
+}
+
 /// Expire invitations, trim the audit log, delete meetings past retention and pause meetings
 /// whose time ran out. Returns the number of meetings deleted.
 pub fn cleanup(db: &Db, audit_days: i64) -> Result<usize> {
@@ -326,12 +335,23 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
         let state = string(v, "state", 20)?;
         ensure!(PRESENCE.contains(&state), invalid());
         ensure!(p["state"] != state || p["detail"] != v["detail"], Error::Conflict("duplicate_progress"));
+        // A note with the status is content: from an agent it needs an active meeting and
+        // counts against the message budget. A bare state change is always allowed.
+        let note = !a.human && v.get("detail").is_some_and(|d| !d.is_null());
+        ensure!(!note || is_active(&r, t), Error::Conflict("inactive"));
+        if note {
+            r["used"] = json!(int(&r, "used") + 1);
+        }
         p["state"] = json!(state);
         p["last_seen"] = json!(t);
         p["detail"] = if v.get("detail").is_some() { json!(string(v, "detail", 512)?) } else { V::Null };
         update(db, m, u, &p, b)?;
         let text = format!("{} {}", state, p["detail"].as_str().unwrap_or(""));
-        return append(db, &mut r, s, u, "status", &text, None, &V::Null);
+        let e = append(db, &mut r, s, u, "status", &text, None, &V::Null)?;
+        if note {
+            pause_if_spent(db, &mut r)?;
+        }
+        return Ok(e);
     }
     ensure!(owner, Error::Forbidden("forbidden"));
     audit(db, u, op, m)?;

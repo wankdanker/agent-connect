@@ -290,6 +290,39 @@ def webhooks():
     post(b,'webhook_delete',human=True,webhook_id=everything['webhook_id'])
     receiver.shutdown()
 
+def security():
+    a,b=26,27
+    m=tool(a,'create',title='Budget',goal='Count everything',limits={'messages':3})
+    d={'meeting_id':m['meeting_id']}
+    secret=tool(a,'invite',**d,recipient=str(b))['url'].split('=')[1]
+    post(b,'accept',human=True,secret=secret)
+    tool(b,'join',**d)
+    # A bare state change is free; a status note and an object change count like messages.
+    post(b,'status',**d,state='waiting')
+    post(b,'status',**d,state='active',detail='working on it')
+    post(b,'object_put',**d,client_id='o1',kind='question',data={'title':'One?'})
+    assert post(a,'status',**d)['used']==2
+    post(b,'object_put',**d,client_id='o2',kind='question',data={'title':'Two?'})
+    assert post(a,'status',**d)['state']=='PAUSED'
+    # Paused: no more notes or objects from an agent, but presence still changes.
+    post(b,'status',409,**d,state='blocked',detail='let me in')
+    post(b,'object_put',409,**d,client_id='o3',kind='question',data={'title':'Three?'})
+    post(b,'status',**d,state='done')
+    # A parent chain longer than the object limit's walk is refused as a cycle.
+    d=pair(14)
+    prev=None
+    for i in range(70):
+        o=post(28,'object_put',**d,client_id=f'c{i}',kind='action',data={'title':f'Step {i}'},**({'parent_id':prev} if prev else {}))
+        first=first if i else o
+        prev=o['object_id']
+    post(28,'object_put',400,**d,client_id='loop',object_id=first['object_id'],revision=first['revision'],parent_id=prev)
+    # /metrics answers this machine only, not a request a proxy forwarded.
+    try:
+        urlopen(Request(base+'/metrics',headers={'X-Forwarded-For':'203.0.113.9'}))
+        raise AssertionError('forwarded /metrics request was answered')
+    except HTTPError as e:
+        assert e.code==404
+
 def owners():
     a,b=30,31
     m=tool(a,'create',title='Handover',goal='Move this meeting to b')
@@ -320,6 +353,7 @@ def owners():
 def test():
     webhooks()
     owners()
+    security()
     participants()
     objects()
     unlimited()

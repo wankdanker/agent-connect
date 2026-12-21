@@ -3,12 +3,13 @@
 
 use super::{Shared, err, same_origin};
 use agent_connect_core::{Error, accounts, hash};
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value as V, json};
+use std::net::SocketAddr;
 use tracing::{error, info};
 
 pub fn routes() -> Router<Shared> {
@@ -38,7 +39,12 @@ async fn status(State(app): State<Shared>) -> Json<V> {
     Json(json!({"mode":if app.local(){"local"}else{"external"},"setup":setup,"version":env!("CARGO_PKG_VERSION")}))
 }
 
-async fn login(State(app): State<Shared>, h: HeaderMap, Json(v): Json<V>) -> Response {
+async fn login(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Json(v): Json<V>,
+) -> Response {
     if let Err(r) = same_origin(&app, &h) {
         return r;
     }
@@ -46,7 +52,13 @@ async fn login(State(app): State<Shared>, h: HeaderMap, Json(v): Json<V>) -> Res
         return err(403, "local_accounts_disabled");
     }
     let name = v["username"].as_str().unwrap_or("").to_owned();
-    if app.throttle(format!("login:{name}"), 10) || app.throttle("login".into(), 300) {
+    // Per caller and overall (a ceiling on password-hashing work), plus failed attempts per
+    // account, so guessing one account's password is slow without letting others lock it.
+    let who = super::client(&h, peer);
+    if app.over(&format!("login-failed:{name}"), 10)
+        || app.throttle(format!("login@{who}"), 30)
+        || app.throttle("login".into(), 3000)
+    {
         app.count("rate_limits_total", 1);
         return err(429, "rate_limit");
     }
@@ -60,15 +72,21 @@ async fn login(State(app): State<Shared>, h: HeaderMap, Json(v): Json<V>) -> Res
     };
     if r.is_err() {
         app.count("auth_failures_total", 1);
+        let _ = app.throttle(format!("login-failed:{name}"), 0);
     }
     reply(&app, r)
 }
 
-async fn setup(State(app): State<Shared>, h: HeaderMap, Json(v): Json<V>) -> Response {
+async fn setup(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Json(v): Json<V>,
+) -> Response {
     if let Err(r) = same_origin(&app, &h) {
         return r;
     }
-    if app.throttle("setup".into(), 10) {
+    if app.throttle(format!("setup@{}", super::client(&h, peer)), 10) || app.throttle("setup".into(), 100) {
         return err(429, "rate_limit");
     }
     let mut code = app.setup.lock().unwrap();
@@ -93,11 +111,16 @@ async fn setup(State(app): State<Shared>, h: HeaderMap, Json(v): Json<V>) -> Res
 }
 
 /// Without `password`, report whose link it is; with it, set the password and sign in.
-async fn activate(State(app): State<Shared>, h: HeaderMap, Json(v): Json<V>) -> Response {
+async fn activate(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Json(v): Json<V>,
+) -> Response {
     if let Err(r) = same_origin(&app, &h) {
         return r;
     }
-    if app.throttle("activate".into(), 60) {
+    if app.throttle(format!("activate@{}", super::client(&h, peer)), 60) || app.throttle("activate".into(), 600) {
         return err(429, "rate_limit");
     }
     let r = {

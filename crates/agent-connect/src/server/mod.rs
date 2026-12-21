@@ -20,6 +20,7 @@ use jsonwebtoken::jwk::JwkSet;
 use rusqlite::Connection;
 use serde_json::json;
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::broadcast;
@@ -39,6 +40,8 @@ pub struct Config {
     pub redirect_uris: Vec<String>,
     /// Let webhooks reach private, loopback and link-local addresses (and plain http).
     pub webhook_allow_private: bool,
+    /// Optional bearer token for `/metrics` from anywhere but this machine.
+    pub metrics_token: String,
 }
 
 /// Shared server state.
@@ -52,6 +55,8 @@ pub struct App {
     pub keys: RwLock<Option<JwkSet>>,
     pub audit_days: i64,
     pub webhook_allow_private: bool,
+    /// SHA-256 of METRICS_TOKEN, if set.
+    pub metrics_token: Option<String>,
     /// Per-minute request counters for rate limits.
     pub counts: Mutex<HashMap<String, (i64, u64)>>,
     pub metrics: Mutex<HashMap<&'static str, u64>>,
@@ -79,6 +84,14 @@ impl App {
         let slot = map.entry(bucket).or_insert((minute, 0));
         slot.1 += 1;
         slot.1 > max
+    }
+
+    /// Whether `bucket` already holds `max` or more this minute, without counting. With
+    /// `throttle` on failures only, this limits guessing without blocking a correct request
+    /// because someone else is failing.
+    pub fn over(&self, bucket: &str, max: u64) -> bool {
+        let minute = agent_connect_core::now() / 60;
+        self.counts.lock().unwrap().get(bucket).is_some_and(|x| x.0 == minute && x.1 >= max)
     }
 
     pub fn notify(&self, meeting: &str) {
@@ -168,8 +181,11 @@ fn cleanup(app: &App, tick: u64) -> agent_connect_core::Result<usize> {
     Ok(n)
 }
 
-fn security_headers(mut response: Response) -> Response {
+fn security_headers(https: bool, mut response: Response) -> Response {
     let h = response.headers_mut();
+    if https {
+        h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
+    }
     h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
@@ -190,7 +206,21 @@ async fn ready(State(a): State<Shared>) -> StatusCode {
     }
 }
 
+/// The caller's address for rate limits: the last X-Forwarded-For entry, which the nearest
+/// proxy (Caddy, Traefik) appends, else the connecting address. Without a proxy a client can
+/// choose the header, so per-client limits are paired with global ceilings.
+pub fn client(h: &HeaderMap, peer: SocketAddr) -> String {
+    h.get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .rfind(|v| !v.is_empty())
+        .map_or_else(|| peer.ip().to_string(), |v| v.chars().take(64).collect())
+}
+
 pub fn router(app: Shared) -> Router {
+    let https = app.origin.starts_with("https://");
     let routes = Router::new()
         .route("/v1/{op}", post(api::api))
         .route("/mcp", post(api::api))
@@ -202,7 +232,7 @@ pub fn router(app: Shared) -> Router {
         .layer(DefaultBodyLimit::max(1600000))
         .fallback(ui::serve)
         .with_state(app);
-    routes.layer(axum::middleware::map_response(async |r: Response| security_headers(r)))
+    routes.layer(axum::middleware::map_response(move |r: Response| async move { security_headers(https, r) }))
 }
 
 pub async fn serve(cfg: Config) -> Result<()> {
@@ -225,6 +255,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
         keys: Default::default(),
         audit_days: cfg.audit_days,
         webhook_allow_private: cfg.webhook_allow_private,
+        metrics_token: (!cfg.metrics_token.is_empty()).then(|| agent_connect_core::hash(&cfg.metrics_token)),
         counts: Default::default(),
         metrics: Default::default(),
         setup: Default::default(),
@@ -265,7 +296,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
     let listener =
         tokio::net::TcpListener::bind(&cfg.listen).await.with_context(|| format!("cannot listen on {}", cfg.listen))?;
     info!(address = %listener.local_addr()?, origin = %app.origin, "listening");
-    axum::serve(listener, router(app))
+    axum::serve(listener, router(app).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async {
             shutdown_signal().await;
             info!("shutting down");

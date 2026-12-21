@@ -29,6 +29,7 @@ pub fn build() -> Cli {
     serve.opt("AUDIT_DAYS", "audit-days", "", "90", "Days to keep the audit log").rule("int");
     serve.opt("OAUTH_REDIRECT_URIS", "oauth-redirect-uris", "", "optional", "Extra exact https OAuth callback URLs, comma separated");
     serve.opt("LOG_LEVEL", "log-level", "", "info", "Log level or RUST_LOG filter");
+    serve.opt("WEBHOOK_ALLOW_PRIVATE", "webhook-allow-private", "", "false", "Let webhooks reach private and loopback addresses over http or https; only for trusted local receivers").rule("choice:true,false");
 
     let health = cli.command("health", "Check that the local broker is ready");
     health.effects(&["read-only", "network"]);
@@ -79,6 +80,7 @@ fn config(values: &Values) -> Result<Config> {
         issuer: values.str("ISSUER").to_owned(),
         jwks_url: values.str("JWKS_URL").to_owned(),
         audit_days: values.int("AUDIT_DAYS"),
+        webhook_allow_private: values.str("WEBHOOK_ALLOW_PRIVATE") == "true",
         redirect_uris: values
             .str("OAUTH_REDIRECT_URIS")
             .split(',')

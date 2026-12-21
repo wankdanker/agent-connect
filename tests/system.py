@@ -1,6 +1,6 @@
 """Run with python3 tests/system.py /path/to/agent-connect [--load]. Uses disposable data."""
 import concurrent.futures as futures
-import hashlib, json, os, secrets, socket, sqlite3, subprocess, sys, tempfile, time
+import hashlib, hmac, http.server, json, os, queue, secrets, socket, sqlite3, subprocess, sys, tempfile, threading, time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -18,7 +18,7 @@ with open(accounts,'w') as f:
 
 def start():
     global server
-    server=subprocess.Popen([binary,'serve'],env=dict(os.environ,LISTEN=base[7:],PUBLIC_URL=base,DATABASE=os.getenv('RESTORE_DB',db),TOKEN_FILE=accounts,ISSUER=''))
+    server=subprocess.Popen([binary,'serve'],env=dict(os.environ,LISTEN=base[7:],PUBLIC_URL=base,DATABASE=os.getenv('RESTORE_DB',db),TOKEN_FILE=accounts,ISSUER='',WEBHOOK_ALLOW_PRIVATE='true'))
     for _ in range(100):
         try:
             urlopen(base+'/ready').close()
@@ -226,7 +226,72 @@ def participants():
     post(a,'close',meeting_id=closed['meeting_id'])
     post(a+1,'preview',400,True,secret=secret)
 
+def webhooks():
+    # Users 20-21. A receiver checks signatures; deliveries carry IDs, never content.
+    got=queue.Queue()
+    class Hook(http.server.BaseHTTPRequestHandler):
+        status=200
+        def do_POST(self):
+            body=self.rfile.read(int(self.headers['Content-Length']))
+            got.put((dict(self.headers),body))
+            self.send_response(Hook.status);self.end_headers()
+        def log_message(self,*a): pass
+    receiver=http.server.ThreadingHTTPServer(('127.0.0.1',0),Hook)
+    threading.Thread(target=receiver.serve_forever,daemon=True).start()
+    url=f'http://127.0.0.1:{receiver.server_address[1]}/hook?k=1'
+    a,b=20,21
+    m=tool(a,'create',title='Hooks',goal='Wake me')
+    d={'meeting_id':m['meeting_id']}
+    secret=tool(a,'invite',**d,recipient=str(b))['url'].split('=')[1]
+    post(b,'accept',human=True,secret=secret)
+    tool(b,'join',**d)
+    post(a,'webhook_create',400,url='ftp://x')
+    post(b,'webhook_create',403,url=url,meeting_id=pair(11)['meeting_id'])
+    post(a,'webhook_create',400,url=url,types=['nonsense'])
+    hook=tool(a,'webhook_create',url=url,**d,types=['question','object'])
+    assert hook['secret'].startswith('whsec_') and hook['created_by']=='agent'
+    everything=post(b,'webhook_create',human=True,url=url)
+    listed=post(a,'webhooks')['webhooks'][0]
+    assert 'secret' not in listed and listed['url']==f'http://127.0.0.1:{receiver.server_address[1]}/…', listed
+    assert post(a,'webhooks',human=True)['webhooks'][0]['url']==url
+    # An agent's webhook must name a meeting; only the human can watch every meeting.
+    post(a,'webhook_create',400,url=url)
+    assert [h['webhook_id'] for h in post(b,'webhooks',human=True)['webhooks']]==[everything['webhook_id']]
+    own=tool(a,'send',**d,client_message_id='own',type='question',content='mine, not delivered to me')
+    q=tool(b,'send',**d,client_message_id='q',type='question',content='secret plans')
+    tool(b,'send',**d,client_message_id='m',type='message',content='not a question')
+    def take():
+        headers,body=got.get(timeout=5)
+        h={k.lower():v for k,v in headers.items()}
+        sig=hmac.new(secrets_by_hook[json.loads(body)['webhook_id']].encode(),(h['x-agent-connect-timestamp']+'.').encode()+body,hashlib.sha256).hexdigest()
+        assert h['x-agent-connect-signature']=='sha256='+sig, h
+        return json.loads(body)
+    secrets_by_hook={hook['webhook_id']:hook['secret'],everything['webhook_id']:everything['secret']}
+    seen=[take() for _ in range(2)]
+    # Each hears the other side only; a's hook only asked for questions and objects.
+    mine=[x for x in seen if x['webhook_id']==hook['webhook_id']]
+    assert [x['message_id'] for x in mine]==[q['message_id']] and mine[0]['type']=='question'
+    assert [x['message_id'] for x in seen if x['webhook_id']==everything['webhook_id']]==[own['message_id']]
+    assert all('content' not in x and 'secret plans' not in json.dumps(x) for x in seen)
+    o=tool(b,'object_put',**d,client_id='o1',kind='action',data={'title':'Do it'})
+    x=take()
+    assert x['type']=='object' and x['object_id']==o['object_id'] and x['object_kind']=='action'
+    assert got.empty()
+    # Failures retry, are recorded, and a webhook can be switched off.
+    Hook.status=500
+    tool(b,'send',**d,client_message_id='f',type='question',content='fail')
+    take()
+    time.sleep(.5)
+    h=post(a,'webhooks')['webhooks'][0]
+    assert h['last_status']=='500' and h['failures']==1 and h['pending']==1
+    assert post(a,'webhook_update',webhook_id=hook['webhook_id'],enabled=False)['pending']==0
+    post(b,'webhook_update',404,human=True,webhook_id=hook['webhook_id'],enabled=True)
+    post(a,'webhook_delete',webhook_id=hook['webhook_id'])
+    post(b,'webhook_delete',human=True,webhook_id=everything['webhook_id'])
+    receiver.shutdown()
+
 def test():
+    webhooks()
     participants()
     objects()
     unlimited()

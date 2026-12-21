@@ -6,6 +6,7 @@ mod auth;
 mod metrics;
 mod oauth;
 mod ui;
+mod webhooks;
 
 use agent_connect_core::accounts::FileAccounts;
 use agent_connect_core::{accounts as acct, meeting, store};
@@ -36,6 +37,8 @@ pub struct Config {
     pub jwks_url: String,
     pub audit_days: i64,
     pub redirect_uris: Vec<String>,
+    /// Let webhooks reach private, loopback and link-local addresses (and plain http).
+    pub webhook_allow_private: bool,
 }
 
 /// Shared server state.
@@ -48,6 +51,7 @@ pub struct App {
     pub issuer: String,
     pub keys: RwLock<Option<JwkSet>>,
     pub audit_days: i64,
+    pub webhook_allow_private: bool,
     /// Per-minute request counters for rate limits.
     pub counts: Mutex<HashMap<String, (i64, u64)>>,
     pub metrics: Mutex<HashMap<&'static str, u64>>,
@@ -145,13 +149,17 @@ fn offer_setup(app: &App) -> Result<()> {
 }
 
 /// Every second: expire invitations, sessions and grants, apply retention and time limits.
-fn cleanup(app: &App) -> agent_connect_core::Result<usize> {
+fn cleanup(app: &App, tick: u64) -> agent_connect_core::Result<usize> {
     let mut db = app.db.lock().unwrap();
     let tx = db.transaction()?;
     let before = tx.total_changes();
     let n = meeting::cleanup(&tx, app.audit_days)?;
     oauth::clean(&tx)?;
     acct::cleanup(&tx)?;
+    // Scans the webhook queue, so once a minute is enough.
+    if tick.is_multiple_of(60) {
+        agent_connect_core::webhooks::cleanup(&tx)?;
+    }
     let changed = tx.total_changes() != before;
     tx.commit()?;
     if changed {
@@ -216,6 +224,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
         issuer: cfg.issuer.clone(),
         keys: Default::default(),
         audit_days: cfg.audit_days,
+        webhook_allow_private: cfg.webhook_allow_private,
         counts: Default::default(),
         metrics: Default::default(),
         setup: Default::default(),
@@ -239,8 +248,10 @@ pub async fn serve(cfg: Config) -> Result<()> {
     offer_setup(&app)?;
     let a = app.clone();
     tokio::spawn(async move {
+        let mut tick = 0u64;
         loop {
-            match cleanup(&a) {
+            tick = tick.wrapping_add(1);
+            match cleanup(&a, tick) {
                 Ok(n) => a.count("cleaned_total", n as u64),
                 Err(e) => {
                     error!("cleanup failed: {e}");
@@ -250,6 +261,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
+    webhooks::spawn(app.clone());
     let listener =
         tokio::net::TcpListener::bind(&cfg.listen).await.with_context(|| format!("cannot listen on {}", cfg.listen))?;
     info!(address = %listener.local_addr()?, origin = %app.origin, "listening");

@@ -2101,6 +2101,227 @@
                     "Meetings"
                 ]
             }
+        },
+        "/v1/webhook_create": {
+            "post": {
+                "operationId": "webhook_create",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "include_own": {
+                                        "description": "Also deliver events your own account caused (default false).",
+                                        "type": "boolean"
+                                    },
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "types": {
+                                        "description": "Event types to deliver; omit or null for all.",
+                                        "items": {
+                                            "enum": [
+                                                "message",
+                                                "question",
+                                                "answer",
+                                                "proposal",
+                                                "decision",
+                                                "progress",
+                                                "blocked",
+                                                "done",
+                                                "artifact",
+                                                "intervention",
+                                                "object",
+                                                "status",
+                                                "created",
+                                                "accepted",
+                                                "revoked",
+                                                "paused",
+                                                "pause",
+                                                "resume",
+                                                "close",
+                                                "duration",
+                                                "limits"
+                                            ],
+                                            "type": "string"
+                                        },
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ]
+                                    },
+                                    "url": {
+                                        "description": "HTTPS address to POST to. Each delivery is JSON with IDs and the event type only, signed with the webhook's secret (X-Agent-Connect-Signature: sha256=HMAC of timestamp.body).",
+                                        "format": "uri",
+                                        "maxLength": 2048,
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "url"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Create a webhook for your account: an HTTPS URL told, with IDs only, when events happen in your meetings",
+                "tags": [
+                    "Meetings"
+                ]
+            }
+        },
+        "/v1/webhook_delete": {
+            "post": {
+                "operationId": "webhook_delete",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "webhook_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "webhook_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Delete one of your webhooks",
+                "tags": [
+                    "Meetings"
+                ]
+            }
+        },
+        "/v1/webhook_update": {
+            "post": {
+                "operationId": "webhook_update",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "enabled": {
+                                        "type": "boolean"
+                                    },
+                                    "include_own": {
+                                        "description": "Also deliver events your own account caused (default false).",
+                                        "type": "boolean"
+                                    },
+                                    "types": {
+                                        "description": "Event types to deliver; omit or null for all.",
+                                        "items": {
+                                            "enum": [
+                                                "message",
+                                                "question",
+                                                "answer",
+                                                "proposal",
+                                                "decision",
+                                                "progress",
+                                                "blocked",
+                                                "done",
+                                                "artifact",
+                                                "intervention",
+                                                "object",
+                                                "status",
+                                                "created",
+                                                "accepted",
+                                                "revoked",
+                                                "paused",
+                                                "pause",
+                                                "resume",
+                                                "close",
+                                                "duration",
+                                                "limits"
+                                            ],
+                                            "type": "string"
+                                        },
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ]
+                                    },
+                                    "webhook_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "webhook_id"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Turn one of your webhooks on or off, or change its filter",
+                "tags": [
+                    "Meetings"
+                ]
+            }
+        },
+        "/v1/webhooks": {
+            "post": {
+                "operationId": "webhooks",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {},
+                                "required": [],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "List your account's webhooks and the event types they can ask for",
+                "tags": [
+                    "Meetings"
+                ]
+            }
         }
     },
     "security": [

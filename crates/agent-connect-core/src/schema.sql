@@ -34,3 +34,11 @@ CREATE TABLE IF NOT EXISTS activations(hash TEXT PRIMARY KEY, user TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS objects(room TEXT REFERENCES rooms ON DELETE CASCADE, id TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT, parent TEXT, body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS objects_by_room ON objects(room, kind);
 CREATE UNIQUE INDEX IF NOT EXISTS objects_by_key ON objects(room, kind, key) WHERE key IS NOT NULL;
+-- Outgoing webhooks. Each account manages its own; a delivery carries IDs and the event type,
+-- never content. room NULL means every meeting the account is in. types NULL means every type.
+-- The secret signs deliveries, so it is kept as is and shown to its owner once.
+CREATE TABLE IF NOT EXISTS webhooks(id TEXT PRIMARY KEY, user TEXT NOT NULL, room TEXT REFERENCES rooms ON DELETE CASCADE, url TEXT NOT NULL, secret TEXT NOT NULL, types TEXT, own INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, created_by TEXT NOT NULL, last_at INTEGER, last_status TEXT, failures INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS webhooks_by_user ON webhooks(user);
+CREATE TABLE IF NOT EXISTS webhook_queue(id TEXT PRIMARY KEY, hook TEXT NOT NULL REFERENCES webhooks ON DELETE CASCADE, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS webhook_due ON webhook_queue(next_at);
+CREATE INDEX IF NOT EXISTS webhook_queue_by_hook ON webhook_queue(hook);

@@ -48,6 +48,7 @@ const MESSAGES: Record<string, string> = {
 	stale_revision: 'Someone changed this item first. Reopen it and try again.',
 	human_required: 'Only the person this item waits on can close or reopen it.',
 	secret_rejected: 'That looks like a credential. Never store secrets in a meeting.',
+	webhook_limit: 'You have the most webhooks an account can have. Delete one first.',
 	invalid_input: 'Check the values and try again.',
 	unavailable: 'Cannot reach the broker.',
 	internal: 'The broker had an internal error.'

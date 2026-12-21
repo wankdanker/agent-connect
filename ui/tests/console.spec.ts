@@ -438,6 +438,39 @@ test('tracked items: tree, human sign-off, facts with history, corrections', asy
 	expect(pageErrors).toEqual([]);
 });
 
+test('webhooks: each account manages its own; the secret is shown once', async ({ page }) => {
+	const pageErrors = errors(page);
+	await page.goto('/login');
+	await signInWithToken(page, TOKENS.alice.human);
+	await page.getByRole('link', { name: 'Webhooks' }).click();
+	await expect(page.getByText('No webhooks yet.')).toBeVisible();
+
+	await page.getByRole('button', { name: 'New webhook' }).click();
+	await page.getByLabel('URL').fill('https://hooks.example.invalid/agent-connect');
+	await page.getByLabel('Every event').uncheck();
+	await page.getByRole('button', { name: 'Create webhook' }).click();
+	await expect(page.getByLabel('Signing secret')).toHaveValue(/^whsec_/);
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	const row = page.locator('tbody tr');
+	await expect(row).toContainText('hooks.example.invalid');
+	await expect(row).toContainText('question, decision, object, intervention');
+	await row.getByRole('button', { name: 'Turn off' }).click();
+	await expect(row.locator('.badge')).toHaveText('Off');
+
+	// Another account does not see it.
+	const r = await page.request.post('/v1/webhooks', {
+		headers: { Authorization: `Bearer ${TOKENS.bob.agent}` },
+		data: {}
+	});
+	expect((await r.json()).webhooks).toEqual([]);
+
+	await row.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('button', { name: 'Delete webhook' }).click();
+	await expect(page.getByText('No webhooks yet.')).toBeVisible();
+	expect(pageErrors).toEqual([]);
+});
+
 test('setup claims an accounts-file name; its token keeps working', async ({ browser, page }) => {
 	await page.goto(setupLink());
 	await page.getByLabel('Username').fill('alice');

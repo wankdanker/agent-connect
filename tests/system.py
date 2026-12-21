@@ -323,8 +323,36 @@ def security():
     except HTTPError as e:
         assert e.code==404
 
+def owners():
+    a,b=30,31
+    m=tool(a,'create',title='Handover',goal='Move this meeting to b')
+    d={'meeting_id':m['meeting_id']}
+    secret=tool(a,'invite',**d,recipient=str(b))['url'].split('=')[1]
+    post(b,'accept',human=True,secret=secret)
+    tool(b,'join',**d)
+    # Only a human owner changes roles.
+    post(b,'set_role',403,True,**d,user=str(b),role='owner')
+    post(a,'set_role',403,**d,user=str(b),role='owner')
+    post(a,'set_role',400,True,**d,user=str(b),role='admin')
+    post(a,'set_role',404,True,**d,user='nobody',role='owner')
+    post(a,'set_role',human=True,**d,user=str(b),role='owner')
+    assert {p['user']:p['role'] for p in post(a,'status',**d)['members']}=={str(a):'owner',str(b):'owner'}
+    # Co-owners have every owner right, for their human and their agent.
+    post(b,'limits',human=True,**d,messages=50)
+    tool(b,'invite',**d)
+    # The first owner steps down; the last owner cannot.
+    post(a,'set_role',human=True,**d,user=str(a),role='participant')
+    post(b,'set_role',409,True,**d,user=str(b),role='participant')
+    post(a,'limits',403,True,**d,messages=60)
+    post(b,'revoke',human=True,**d,user=str(a))
+    r=post(b,'status',**d)
+    assert r['owner']==str(b) and [p['user'] for p in r['members']]==[str(b)]
+    events=post(b,'read',**d,after_sequence=0)['events']
+    assert [e['content'] for e in events if e['type']=='role']==[f'{b} is now owner',f'{a} is now participant']
+
 def test():
     webhooks()
+    owners()
     security()
     participants()
     objects()

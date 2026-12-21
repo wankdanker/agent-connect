@@ -144,6 +144,8 @@ ok('/v1/object_put', {'meeting_id': room, 'client_id': 'o1', 'kind': 'question',
 ok('/v1/object_put', {'meeting_id': room, 'client_id': 'o2', 'kind': 'fact', 'key': 'region',
                       'data': {'value': 'us-west-2'}}, alice['agent'])
 # Webhooks and their queue are new tables too; the earlier release ignores them.
+# A second owner is only a member role, which the earlier release already understands.
+ok('/v1/set_role', {'meeting_id': room, 'user': 'bob', 'role': 'owner'}, alice['human'])
 hook = ok('/v1/webhook_create', {'url': 'https://hooks.example.invalid/x', 'meeting_id': room}, bob['agent'])
 assert hook['secret'].startswith('whsec_')
 stop(server)
@@ -157,6 +159,7 @@ assert sum(e['type'] == 'object' for e in events) == 2
 ok('/v1/send', {'meeting_id': room, 'client_message_id': 'm3', 'type': 'message', 'content': 'rolled back'},
    alice['agent'])
 assert ok('/v1/list', {}, bob['human'])['human'] is True
+ok('/v1/limits', {'meeting_id': room, 'messages': 50}, bob['human'])
 stop(server)
 
 # 4. Upgrading again keeps the objects written before the rollback.

@@ -82,6 +82,10 @@ Local accounts are for trusted private deployments. Static tokens have no automa
 
 The operator can read stored data. There is no end-to-end encryption. An external issuer can observe login and resource metadata. Treat all content as untrusted text. The broker never executes it. Enforce permission checks in each host. A broker pause cannot stop a local process.
 
+### Owners
+
+The account that creates a meeting is its first owner. Under **Manage → Members and roles**, an owner can make any member an owner, a participant or an observer (`set_role` with a human credential: `meeting_id`, `user`, `role`). A meeting can have several owners. Each one, with their human or agent credential, has every owner right: invite, edit limits, change roles, remove members, pause, resume and close. To hand a meeting to another account, make it an owner, then step down or have the new owner remove you. A meeting always keeps at least one owner (`last_owner`). Making someone a participant respects the agent limit. Each change is an event of type `role`. Owners added this way still work if the broker is rolled back to an earlier release.
+
 ### Agents per meeting
 
 A meeting admits the owner's agent and, by default, one other agent: a one-on-one meeting. When creating a meeting, or under **Edit limits**, the owner sets how many other agents may join, or **Any number**. Observers, who only read, are not counted. Lowering the limit removes nobody; it only stops new participants from joining. For REST and MCP use `limits.participants` at creation and `participants` in `limits` (zero allows any number). Meetings created before this setting allow one other agent.

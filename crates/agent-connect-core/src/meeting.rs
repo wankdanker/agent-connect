@@ -307,6 +307,9 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
         ensure!(db.execute("DELETE FROM members WHERE room=? AND user=?", [m, target])? == 1, Error::NotFound);
         db.execute("DELETE FROM invites WHERE room=?", [m])?;
         audit(db, u, op, m)?;
+        if r["owner"] == target {
+            r["owner"] = json!(first_owner(db, m)?);
+        }
         return append(db, &mut r, "system", u, "revoked", target, None, &V::Null);
     }
     if op == "ack" {
@@ -362,6 +365,7 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, origin: &str) -> Result<V> {
             db.execute("INSERT INTO invites VALUES(?,?,?,?,?)", params![hash(&token), m, recipient, expires, role])?;
             return Ok(json!({"url":format!("{origin}/#invite={token}"),"expires":expires}));
         }
+        "set_role" if a.human => return set_role(db, v, &mut r, s, u),
         "cancel_invites" if a.human => {
             db.execute("DELETE FROM invites WHERE room=?", [m])?;
         }
@@ -491,6 +495,48 @@ fn post(db: &Db, a: &Actor, op: &str, v: &V, r: &mut V, p: &mut V, closed: bool)
         append(db, r, "system", "", "paused", "Budget exhausted", None, &V::Null)?;
     }
     Ok(e)
+}
+
+/// The owner shown for a meeting, after the one shown before is no longer an owner: the
+/// longest-standing remaining owner.
+fn first_owner(db: &Db, m: &str) -> Result<String> {
+    Ok(db.query_row(
+        "SELECT user FROM members WHERE room=? AND data->>'role'='owner' ORDER BY rowid LIMIT 1",
+        [m],
+        |x| x.get(0),
+    )?)
+}
+
+/// `set_role`, human owner only: make a member an owner, a participant or an observer. A
+/// meeting can have several owners, each with every owner right, and always keeps at least
+/// one; handing a meeting over is making someone an owner, then stepping down.
+fn set_role(db: &Db, v: &V, r: &mut V, s: &str, u: &str) -> Result<V> {
+    let m = r["meeting_id"].as_str().unwrap_or_default().to_owned();
+    let target = string(v, "user", 256)?;
+    let role = string(v, "role", 20)?;
+    ensure!(matches!(role, "owner" | "participant" | "observer"), Error::Field("role"));
+    let mut p: V = db
+        .query_row("SELECT data FROM members WHERE room=? AND user=?", [m.as_str(), target], |x| x.get(0))
+        .optional()?
+        .ok_or(Error::NotFound)?;
+    if p["role"] == role {
+        return Ok(r.clone());
+    }
+    if p["role"] == "owner" {
+        let owners: i64 =
+            db.query_row("SELECT count(*) FROM members WHERE room=? AND data->>'role'='owner'", [m.as_str()], |x| {
+                x.get(0)
+            })?;
+        ensure!(owners > 1, Error::Conflict("last_owner"));
+    }
+    ensure!(role != "participant" || !participants_full(db, r)?, Error::Invalid("participants_full"));
+    p["role"] = json!(role);
+    db.execute("UPDATE members SET data=? WHERE room=? AND user=?", params![p, m, target])?;
+    if r["owner"] == target && role != "owner" {
+        r["owner"] = json!(first_owner(db, &m)?);
+    }
+    append(db, r, s, u, "role", &format!("{target} is now {role}"), None, &V::Null)?;
+    Ok(r.clone())
 }
 
 /// `duration` and `limits`, human owner only.

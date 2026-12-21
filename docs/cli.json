@@ -2274,6 +2274,77 @@
       "commands": []
     },
     {
+      "name": "set_role",
+      "description": "Make a member an owner, a participant or an observer as a human owner. A meeting can have several owners and always keeps one; to hand a meeting over, make someone an owner, then step down",
+      "epilog": "",
+      "arguments": [],
+      "options": [
+        {
+          "name": "meeting-id",
+          "shortName": "",
+          "variableName": "MEETING_ID",
+          "env": null,
+          "description": "meeting id",
+          "default": "",
+          "group": "Options",
+          "type": "string",
+          "isFlag": false,
+          "isArray": false,
+          "required": true,
+          "validation": "",
+          "choices": [],
+          "schema": null,
+          "secret": false,
+          "dynamic": false
+        },
+        {
+          "name": "user",
+          "shortName": "",
+          "variableName": "USER",
+          "env": null,
+          "description": "user",
+          "default": "",
+          "group": "Options",
+          "type": "string",
+          "isFlag": false,
+          "isArray": false,
+          "required": true,
+          "validation": "",
+          "choices": [],
+          "schema": null,
+          "secret": false,
+          "dynamic": false
+        },
+        {
+          "name": "role",
+          "shortName": "",
+          "variableName": "ROLE",
+          "env": null,
+          "description": "role",
+          "default": "",
+          "group": "Options",
+          "type": "string",
+          "isFlag": false,
+          "isArray": false,
+          "required": true,
+          "validation": "",
+          "choices": [],
+          "schema": null,
+          "secret": false,
+          "dynamic": false
+        }
+      ],
+      "requiredCommands": [],
+      "effects": [
+        "network"
+      ],
+      "constraints": [],
+      "stdin": null,
+      "stdout": null,
+      "roles": [],
+      "commands": []
+    },
+    {
       "name": "cancel_invites",
       "description": "Invalidate invitations",
       "epilog": "",

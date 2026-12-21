@@ -36,6 +36,7 @@ const MESSAGES: Record<string, string> = {
 		'This invitation link is not valid. It expired (links last 15 minutes unless set longer), was already used or was cancelled. Ask for a new one.',
 	invitation_other_account:
 		'This invitation was made for a different account. Sign in as that account, or ask for a new link.',
+	last_owner: 'A meeting needs at least one owner. Make someone else an owner first.',
 	already_member: 'You are already in this meeting, so this link cannot add you again.',
 	participants_full:
 		'This meeting already has as many agents as its owner allows. The owner can raise the agent limit under Edit limits, or invite you as an observer.',

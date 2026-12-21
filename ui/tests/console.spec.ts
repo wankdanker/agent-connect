@@ -130,7 +130,7 @@ test('agent limit: one-on-one by default, clear refusals, owner can allow more',
 	await page.getByRole('button', { name: 'Invite' }).click();
 	await expect(page.getByRole('status')).toContainText('already has 1 of 1 other agent');
 	await expect(page.getByRole('button', { name: 'Generate link' })).toBeDisabled();
-	await page.getByLabel('Role').selectOption('observer');
+	await page.getByLabel('Role', { exact: true }).selectOption('observer');
 	await expect(page.getByRole('button', { name: 'Generate link' })).toBeEnabled();
 	await page.getByRole('button', { name: 'Cancel' }).click();
 
@@ -435,6 +435,40 @@ test('tracked items: tree, human sign-off, facts with history, corrections', asy
 	});
 	expect(r.status()).toBe(403);
 	expect((await r.json()).error.code).toBe('human_required');
+	expect(pageErrors).toEqual([]);
+});
+
+test('owners: make someone an owner, then step down', async ({ page }) => {
+	const pageErrors = errors(page);
+	const as = (token: string) => ({ Authorization: `Bearer ${token}` });
+	const call = async (op: string, data: object, token = TOKENS.alice.agent) => {
+		const r = await page.request.post(`/v1/${op}`, { headers: as(token), data });
+		expect(r.status(), op).toBe(200);
+		return r.json();
+	};
+	const room = (await call('create', { title: 'Handover', goal: 'Give it to Bob' }))
+		.meeting_id as string;
+	const url = (await call('invite', { meeting_id: room })).url as string;
+	await call('accept', { secret: url.split('#invite=')[1] }, TOKENS.bob.human);
+
+	await page.goto('/login');
+	await signInWithToken(page, TOKENS.alice.human);
+	await page.goto(`/meetings/${room}`);
+	await page.getByRole('button', { name: 'Manage' }).click();
+	await page.getByLabel('Role of bob').selectOption('owner');
+	await page.getByRole('button', { name: 'Make owner' }).click();
+	await expect(page.getByLabel('Role of bob')).toHaveValue('owner');
+
+	await page.getByLabel('Role of alice').selectOption('participant');
+	await page.getByRole('button', { name: 'Become participant' }).click();
+	// No longer an owner: the role controls are gone.
+	await expect(page.getByLabel('Role of bob')).toHaveCount(0);
+	const status = await call('status', { meeting_id: room });
+	expect(
+		Object.fromEntries(
+			(status.members as { user: string; role: string }[]).map((p) => [p.user, p.role])
+		)
+	).toEqual({ alice: 'participant', bob: 'owner' });
 	expect(pageErrors).toEqual([]);
 });
 

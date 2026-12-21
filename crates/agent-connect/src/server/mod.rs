@@ -149,14 +149,17 @@ fn offer_setup(app: &App) -> Result<()> {
 }
 
 /// Every second: expire invitations, sessions and grants, apply retention and time limits.
-fn cleanup(app: &App) -> agent_connect_core::Result<usize> {
+fn cleanup(app: &App, tick: u64) -> agent_connect_core::Result<usize> {
     let mut db = app.db.lock().unwrap();
     let tx = db.transaction()?;
     let before = tx.total_changes();
     let n = meeting::cleanup(&tx, app.audit_days)?;
     oauth::clean(&tx)?;
     acct::cleanup(&tx)?;
-    agent_connect_core::webhooks::cleanup(&tx)?;
+    // Scans the webhook queue, so once a minute is enough.
+    if tick.is_multiple_of(60) {
+        agent_connect_core::webhooks::cleanup(&tx)?;
+    }
     let changed = tx.total_changes() != before;
     tx.commit()?;
     if changed {
@@ -245,8 +248,8 @@ pub async fn serve(cfg: Config) -> Result<()> {
     offer_setup(&app)?;
     let a = app.clone();
     tokio::spawn(async move {
-        loop {
-            match cleanup(&a) {
+        for tick in 0u64.. {
+            match cleanup(&a, tick) {
                 Ok(n) => a.count("cleaned_total", n as u64),
                 Err(e) => {
                     error!("cleanup failed: {e}");

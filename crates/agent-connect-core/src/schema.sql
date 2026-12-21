@@ -41,3 +41,4 @@ CREATE TABLE IF NOT EXISTS webhooks(id TEXT PRIMARY KEY, user TEXT NOT NULL, roo
 CREATE INDEX IF NOT EXISTS webhooks_by_user ON webhooks(user);
 CREATE TABLE IF NOT EXISTS webhook_queue(id TEXT PRIMARY KEY, hook TEXT NOT NULL REFERENCES webhooks ON DELETE CASCADE, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS webhook_due ON webhook_queue(next_at);
+CREATE INDEX IF NOT EXISTS webhook_queue_by_hook ON webhook_queue(hook);

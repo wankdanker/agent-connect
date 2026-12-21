@@ -18,6 +18,9 @@ pub const MAX_WEBHOOKS: i64 = 20;
 pub const RETRIES: &[i64] = &[10, 60, 300, 1800, 7200];
 /// Consecutive failed attempts after which a webhook is switched off.
 pub const MAX_FAILURES: i64 = 50;
+/// Deliveries one webhook may have waiting; later events are dropped until it catches up, so
+/// a slow or busy receiver cannot grow the queue without bound.
+pub const MAX_PENDING: i64 = 100;
 
 /// Event types a webhook can ask for, besides the message types.
 pub const OTHER_TYPES: &[&str] = &[
@@ -40,9 +43,10 @@ fn known(t: &str) -> bool {
     MESSAGE_TYPES.contains(&t) || OTHER_TYPES.contains(&t)
 }
 
-/// A webhook as its owner sees it: never the secret.
-fn public(db: &Db, id: &str) -> Result<V> {
-    db.query_row(
+/// A webhook as its owner sees it: never the secret. Agent credentials see only the URL's
+/// origin, since some receivers put a credential in the path or query.
+fn public(db: &Db, id: &str, human: bool) -> Result<V> {
+    let mut hook: V = db.query_row(
         "SELECT json_object('webhook_id',id,'meeting_id',room,'url',url,'types',json(types),'include_own',json(CASE WHEN own THEN 'true' ELSE 'false' END),
             'enabled',json(CASE WHEN enabled THEN 'true' ELSE 'false' END),'created_at',created,'created_by',created_by,'last_delivery_at',last_at,
             'last_status',last_status,'failures',failures,
@@ -51,7 +55,20 @@ fn public(db: &Db, id: &str) -> Result<V> {
         |r| r.get(0),
     )
     .optional()?
-    .ok_or(Error::NotFound)
+    .ok_or(Error::NotFound)?;
+    if !human && let Some(url) = hook["url"].as_str() {
+        hook["url"] = json!(masked(url));
+    }
+    Ok(hook)
+}
+
+/// `https://host:port/…` for a URL with a path or query, else the URL itself.
+pub fn masked(url: &str) -> String {
+    let start = url.find("://").map_or(0, |i| i + 3);
+    match url[start..].find(['/', '?', '#']) {
+        Some(i) if &url[start + i..] != "/" => format!("{}/…", &url[..start + i]),
+        _ => url.to_owned(),
+    }
 }
 
 fn types(v: &V) -> Result<Option<String>> {
@@ -66,7 +83,8 @@ fn types(v: &V) -> Result<Option<String>> {
 }
 
 /// Check a webhook URL: http(s) with a host, no credentials, at most 2048 bytes. Plain http
-/// only when the operator allows private addresses (for local receivers).
+/// and any port only when the operator allows private addresses (for local receivers);
+/// otherwise the port is 443 or above 1023, so the broker cannot probe well-known services.
 pub fn check_url(url: &str, allow_http: bool) -> Result<()> {
     let rest = url
         .strip_prefix("https://")
@@ -80,6 +98,12 @@ pub fn check_url(url: &str, allow_http: bool) -> Result<()> {
             && !url.chars().any(|c| c.is_whitespace() || c.is_control()),
         Error::Field("url")
     );
+    // The port follows the last ':' outside an IPv6 literal's brackets.
+    let port = host.rsplit_once(':').filter(|(_, p)| !p.contains(']')).map(|(_, p)| p);
+    if let Some(p) = port {
+        let n: u16 = p.parse().map_err(|_| Error::Field("url"))?;
+        ensure!(allow_http || n == 443 || n >= 1024, Error::Field("url"));
+    }
     Ok(())
 }
 
@@ -93,13 +117,16 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, allow_http: bool) -> Result<V> {
                 .prepare("SELECT id FROM webhooks WHERE user=? ORDER BY created")?
                 .query_map([u], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
-            let list = ids.iter().map(|i| public(db, i)).collect::<Result<Vec<_>>>()?;
+            let list = ids.iter().map(|i| public(db, i, a.human)).collect::<Result<Vec<_>>>()?;
             Ok(json!({"webhooks":list,"types":MESSAGE_TYPES.iter().chain(OTHER_TYPES).collect::<Vec<_>>()}))
         }
         "webhook_create" => {
             let url = string(v, "url", 2048).map_err(|_| Error::Field("url"))?;
             check_url(url, allow_http)?;
             let room = optional(v, "meeting_id", 32)?;
+            // An agent's webhook covers one meeting it is in: a leaked agent credential or a
+            // peer's prompt should not be able to watch every meeting of the account.
+            ensure!(a.human || room.is_some(), Error::Field("meeting_id"));
             if let Some(m) = room {
                 ensure!(
                     exists(db, "SELECT 1 FROM members WHERE room=? AND user=?", [m, u])?,
@@ -126,14 +153,17 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, allow_http: bool) -> Result<V> {
                 ],
             )?;
             audit(db, u, op, room.unwrap_or(""))?;
-            let mut out = public(db, &hook)?;
+            let mut out = public(db, &hook, true)?;
             out["secret"] = json!(secret);
             Ok(out)
         }
         "webhook_update" | "webhook_delete" => {
             let hook = string(v, "webhook_id", 32)?;
-            ensure!(exists(db, "SELECT 1 FROM webhooks WHERE id=? AND user=?", [hook, u])?, Error::NotFound);
-            audit(db, u, op, "")?;
+            let room: Option<String> = db
+                .query_row("SELECT room FROM webhooks WHERE id=? AND user=?", [hook, u], |r| r.get(0))
+                .optional()?
+                .ok_or(Error::NotFound)?;
+            audit(db, u, op, room.as_deref().unwrap_or(""))?;
             if op == "webhook_delete" {
                 db.execute("DELETE FROM webhooks WHERE id=?", [hook])?;
                 return Ok(json!({}));
@@ -158,7 +188,7 @@ pub fn run(db: &Db, a: &Actor, op: &str, v: &V, allow_http: bool) -> Result<V> {
                 changed = true;
             }
             ensure!(changed, invalid());
-            public(db, hook)
+            public(db, hook, a.human)
         }
         _ => Err(Error::Invalid("invalid_operation")),
     }
@@ -186,6 +216,10 @@ pub(crate) fn enqueue(db: &Db, e: &V) -> Result<()> {
             if !list.as_array().is_some_and(|l| l.iter().any(|t| t == kind)) {
                 continue;
             }
+        }
+        let pending: i64 = db.query_row("SELECT count(*) FROM webhook_queue WHERE hook=?", [&hook], |r| r.get(0))?;
+        if pending >= MAX_PENDING {
+            continue;
         }
         let delivery = id();
         let mut body = json!({"webhook_id":hook,"delivery_id":delivery,"meeting_id":m,"sequence":e["sequence"],
@@ -217,14 +251,22 @@ pub struct Delivery {
     pub kind: String,
 }
 
-/// Up to `limit` deliveries that are due, leased so a slow attempt is not sent twice.
-pub fn due(db: &Db, limit: i64) -> Result<Vec<Delivery>> {
+/// Up to `limit` deliveries that are due, at most one per webhook and none for the webhooks
+/// in `busy` (those with a delivery in flight), so one slow receiver cannot hold every slot.
+/// Each is leased so a slow attempt is not sent twice.
+pub fn due(db: &Db, limit: i64, busy: &[String]) -> Result<Vec<Delivery>> {
     let list: Vec<Delivery> = db
         .prepare(
-            "SELECT q.id,q.hook,w.url,w.secret,q.body FROM webhook_queue q JOIN webhooks w ON w.id=q.hook
-             WHERE q.next_at<=unixepoch() AND w.enabled=1 ORDER BY q.next_at LIMIT ?",
+            "SELECT id,hook,url,secret,body FROM (
+               SELECT q.id,q.hook,w.url,w.secret,q.body,q.next_at,
+                      row_number() OVER (PARTITION BY q.hook ORDER BY q.next_at) AS n
+               FROM webhook_queue q JOIN webhooks w ON w.id=q.hook
+               WHERE q.next_at<=unixepoch() AND w.enabled=1
+                 AND q.hook NOT IN (SELECT value FROM json_each(?1))
+                 AND NOT EXISTS(SELECT 1 FROM users u WHERE u.name=w.user AND u.disabled=1))
+             WHERE n=1 ORDER BY next_at LIMIT ?2",
         )?
-        .query_map([limit], |r| {
+        .query_map(params![json!(busy).to_string(), limit], |r| {
             let body: String = r.get(4)?;
             let kind = serde_json::from_str::<V>(&body).ok().and_then(|b| b["type"].as_str().map(String::from));
             Ok(Delivery {
@@ -264,11 +306,19 @@ pub fn finish(db: &Db, d: &Delivery, ok: bool, status: &str) -> Result<()> {
             db.execute("DELETE FROM webhook_queue WHERE id=?", [&d.id])?;
         }
     }
-    let failures: i64 =
-        db.query_row("UPDATE webhooks SET failures=failures+1 WHERE id=? RETURNING failures", [&d.hook], |r| r.get(0))?;
-    if failures >= MAX_FAILURES {
+    // The webhook may have been deleted while this delivery was in flight.
+    let Some((failures, user, room)) = db
+        .query_row("UPDATE webhooks SET failures=failures+1 WHERE id=? RETURNING failures,user,room", [&d.hook], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+        })
+        .optional()?
+    else {
+        return Ok(());
+    };
+    if failures == MAX_FAILURES {
         db.execute("UPDATE webhooks SET enabled=0 WHERE id=?", [&d.hook])?;
         db.execute("DELETE FROM webhook_queue WHERE hook=?", [&d.hook])?;
+        audit(db, &user, "webhook_disabled", room.as_deref().unwrap_or(""))?;
     }
     Ok(())
 }
@@ -295,5 +345,20 @@ mod tests {
         assert!(check_url("https://user:pass@example.com/", false).is_err());
         assert!(check_url("ftp://example.com/", true).is_err());
         assert!(check_url("https:///nohost", false).is_err());
+        assert!(check_url("https://example.com:8443/x", false).is_ok());
+        assert!(check_url("https://example.com:443/x", false).is_ok());
+        assert!(check_url("https://example.com:22/x", false).is_err());
+        assert!(check_url("https://example.com:99999/x", false).is_err());
+        assert!(check_url("https://[2606:4700::1111]/x", false).is_ok());
+        assert!(check_url("https://[2606:4700::1111]:25/x", false).is_err());
+        assert!(check_url("http://127.0.0.1:25/x", true).is_ok());
+    }
+
+    #[test]
+    fn masking() {
+        assert_eq!(masked("https://hooks.slack.com/services/T0/B0/xyz"), "https://hooks.slack.com/…");
+        assert_eq!(masked("https://h.example:8443/x?k=1"), "https://h.example:8443/…");
+        assert_eq!(masked("https://h.example/"), "https://h.example/");
+        assert_eq!(masked("https://h.example"), "https://h.example");
     }
 }

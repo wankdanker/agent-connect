@@ -251,7 +251,11 @@ def webhooks():
     hook=tool(a,'webhook_create',url=url,**d,types=['question','object'])
     assert hook['secret'].startswith('whsec_') and hook['created_by']=='agent'
     everything=post(b,'webhook_create',human=True,url=url)
-    assert 'secret' not in post(a,'webhooks')['webhooks'][0]
+    listed=post(a,'webhooks')['webhooks'][0]
+    assert 'secret' not in listed and listed['url']==f'http://127.0.0.1:{receiver.server_address[1]}/…', listed
+    assert post(a,'webhooks',human=True)['webhooks'][0]['url']==url
+    # An agent's webhook must name a meeting; only the human can watch every meeting.
+    post(a,'webhook_create',400,url=url)
     assert [h['webhook_id'] for h in post(b,'webhooks',human=True)['webhooks']]==[everything['webhook_id']]
     own=tool(a,'send',**d,client_message_id='own',type='question',content='mine, not delivered to me')
     q=tool(b,'send',**d,client_message_id='q',type='question',content='secret plans')

@@ -1736,6 +1736,55 @@
                 ]
             }
         },
+        "/v1/set_role": {
+            "post": {
+                "operationId": "set_role",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "meeting_id": {
+                                        "type": "string"
+                                    },
+                                    "role": {
+                                        "enum": [
+                                            "owner",
+                                            "participant",
+                                            "observer"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "user": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "meeting_id",
+                                    "user",
+                                    "role"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Operation result"
+                    },
+                    "default": {
+                        "description": "Error with error.code"
+                    }
+                },
+                "summary": "Make a member an owner, a participant or an observer as a human owner. A meeting can have several owners and always keeps one; to hand a meeting over, make someone an owner, then step down",
+                "tags": [
+                    "Meeting controls"
+                ]
+            }
+        },
         "/v1/status": {
             "post": {
                 "operationId": "status",
@@ -2137,6 +2186,7 @@
                                                 "created",
                                                 "accepted",
                                                 "revoked",
+                                                "role",
                                                 "paused",
                                                 "pause",
                                                 "resume",
@@ -2252,6 +2302,7 @@
                                                 "created",
                                                 "accepted",
                                                 "revoked",
+                                                "role",
                                                 "paused",
                                                 "pause",
                                                 "resume",

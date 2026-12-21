@@ -95,7 +95,11 @@
 	let editParticipants = $state(1);
 
 	const me = $derived(room?.members?.find((p) => p.user === session.user));
-	const owner = $derived(room?.owner === session.user);
+	// A meeting can have several owners; each has every owner right.
+	const owner = $derived(me?.role === 'owner');
+	const owners = $derived(
+		new Set((room?.members ?? []).filter((p) => p.role === 'owner').map((p) => p.user))
+	);
 	const observer = $derived(me?.role === 'observer');
 	const closed = $derived(room?.state === 'CLOSED');
 	const agentCap = $derived(room?.max_participants ?? 1);
@@ -118,6 +122,7 @@
 		'accepted',
 		'paused',
 		'revoked',
+		'role',
 		'pause',
 		'resume',
 		'close',
@@ -330,6 +335,36 @@
 		if (!ok) return;
 		await act('oauth/disconnect').catch(() => {});
 		toasts.ok('Binding released');
+	}
+
+	async function changeRole(user: string, role: string, select: HTMLSelectElement) {
+		const current = room?.members?.find((p) => p.user === user)?.role ?? '';
+		if (role === current) return;
+		let ok = true;
+		if (user === session.user)
+			ok = await confirm({
+				title: 'Step down as an owner?',
+				body: 'You will no longer be able to manage this meeting: invite, edit limits, change roles, pause or close it. Another owner can make you an owner again.',
+				action: `Become ${role}`,
+				danger: true
+			});
+		else if (role === 'owner')
+			ok = await confirm({
+				title: `Make ${user} an owner?`,
+				body: 'Owners have every right you have, including changing roles, removing members and closing the meeting.',
+				action: 'Make owner'
+			});
+		if (ok) {
+			const done = await act('set_role', { user, role }).then(
+				() => true,
+				() => false
+			);
+			if (done) {
+				toasts.ok(`${user} is now ${role === 'owner' ? 'an owner' : `a ${role}`}`);
+				return;
+			}
+		}
+		select.value = current;
 	}
 
 	async function revokeMember(user: string) {
@@ -747,7 +782,7 @@
 									event={e}
 									name={eventName(e)}
 									principal={e.user}
-									owner={e.user === room.owner}
+									owner={owners.has(e.user) || e.user === room.owner}
 									corrects={e.corrects ? (byId.get(e.corrects)?.sequence ?? null) : null}
 									correctedBy={correctedBy.get(e.message_id) ?? null}
 									reply={parent
@@ -888,16 +923,32 @@
 				</div>
 			{/if}
 			{#if owner}
-				{#if (room.members ?? []).some((p) => p.user !== session.user)}
-					<div class="group">
-						<span class="label">Members</span>
-						{#each (room.members ?? []).filter((p) => p.user !== session.user) as p (p.user)}
-							<button class="btn danger" onclick={() => revokeMember(p.user)}>
-								<UserMinus size={15} />Remove {p.user}
-							</button>
-						{/each}
-					</div>
-				{/if}
+				<div class="group">
+					<span class="label">Members and roles</span>
+					<p class="faint small">
+						Owners manage the meeting. To hand it over, make someone an owner, then step down.
+					</p>
+					{#each room.members ?? [] as p (p.user)}
+						<div class="role-row">
+							<b>{p.user}{p.user === session.user ? ' (you)' : ''}</b>
+							<select
+								aria-label={`Role of ${p.user}`}
+								value={p.role}
+								disabled={busy || closed}
+								onchange={(e) => changeRole(p.user, e.currentTarget.value, e.currentTarget)}
+							>
+								<option value="owner">Owner</option>
+								<option value="participant">Participant</option>
+								<option value="observer">Observer</option>
+							</select>
+							{#if p.user !== session.user}
+								<button class="btn danger sm" onclick={() => revokeMember(p.user)}>
+									<UserMinus size={15} />Remove
+								</button>
+							{/if}
+						</div>
+					{/each}
+				</div>
 				<div class="group">
 					<span class="label">Meeting</span>
 					{#if !closed}
@@ -1370,6 +1421,18 @@
 	.manage {
 		display: grid;
 		gap: 16px;
+	}
+	.role-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+	}
+	.role-row b {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.group {
 		display: grid;

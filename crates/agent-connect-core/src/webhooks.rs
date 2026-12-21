@@ -31,6 +31,7 @@ pub const OTHER_TYPES: &[&str] = &[
     "created",
     "accepted",
     "revoked",
+    "role",
     "paused",
     "pause",
     "resume",

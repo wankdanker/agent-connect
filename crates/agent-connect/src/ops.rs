@@ -59,6 +59,7 @@ pub const OPS: &[Op] = &[
     op("export", "Download transcript", "meeting_id", Kind::Human),
     op("delete", "Erase closed meeting", "meeting_id", Kind::Human),
     op("revoke", "Remove member", "meeting_id user", Kind::Human),
+    op("set_role", "Make a member an owner, a participant or an observer as a human owner. A meeting can have several owners and always keeps one; to hand a meeting over, make someone an owner, then step down", "meeting_id user role", Kind::Human),
     op("cancel_invites", "Invalidate invitations", "meeting_id", Kind::Human),
     op("human", "Post intervention", "meeting_id content client_message_id", Kind::Human),
     op("accept", "Redeem invitation", "secret", Kind::Human),
@@ -188,6 +189,7 @@ pub fn schema(op: &Op) -> V {
             "corrects" => {
                 json!({"type":"string","description":"The message_id of your own earlier message that this one corrects."})
             }
+            "role" if op.name == "set_role" => json!({"type":"string","enum":["owner","participant","observer"]}),
             "role" => json!({"type":"string","enum":["participant","observer"]}),
             "kind" => json!({"type":"string","enum":["human","agent"]}),
             "admin" | "disabled" => json!({"type":"boolean"}),

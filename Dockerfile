@@ -16,6 +16,7 @@ ENV AGENT_CONNECT_REQUIRE_UI=1
 RUN cargo build --locked --release -p agent-connect
 
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.licenses="MIT"
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 RUN mkdir /data && chown 10001:10001 /data

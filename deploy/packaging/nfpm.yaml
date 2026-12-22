@@ -6,7 +6,7 @@ release: "1"
 maintainer: Agent Connect maintainers <wankdanker@users.noreply.github.com>
 description: Private collaboration broker, embedded web console and agent CLI
 homepage: https://github.com/wankdanker/agent-connect
-license: NOASSERTION
+license: MIT
 section: net
 priority: optional
 depends:
@@ -41,6 +41,10 @@ contents:
       mode: 0644
   - src: docs/AGENT.md
     dst: /usr/share/doc/agent-connect/docs/AGENT.md
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/agent-connect/LICENSE
     file_info:
       mode: 0644
   - src: deploy/packaging/licenses/clyops-LICENSE

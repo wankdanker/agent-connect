@@ -9,6 +9,7 @@ rust-version = "1.89"
 repository = "https://github.com/wankdanker/agent-connect"
 homepage = "https://github.com/wankdanker/agent-connect"
 authors = ["Dan VerWeire"]
+license = "MIT"
 publish = false
 
 [workspace.dependencies]

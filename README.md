@@ -136,3 +136,7 @@ Run `scripts/backup.sh /private/new-directory` with Python 3 on the Docker host.
 - In this Linux cloud workspace, one debug loopback run with 50 concurrent sends measured p95 client send duration 40 ms and p95 delay from sender HTTP response to waiter response 45 ms. This measures client timing, not exact commit-to-wake latency or production capacity.
 - On a disposable local deployment use `npm install --no-save --package-lock=false @modelcontextprotocol/sdk@1.32.2` in the root, then `node tests/mcp.mjs`. The test uses two official SDK clients and local fixture credentials. These tests create meetings.
 - Verified the native builds, browser flow, two official MCP clients, Compose runtime health, persistence, backup and fresh-volume restore. The separately tested amd64 image uses a stripped debug binary on Debian trixie-slim and locally built static files. The multi-stage Dockerfile targets a release build on bookworm. GitHub Actions also built and smoke-tested the multi-stage image for both Linux architectures. Public Caddy issuance, a live OAuth provider, and Claude Code, Codex and OpenCode integrations remain unverified.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

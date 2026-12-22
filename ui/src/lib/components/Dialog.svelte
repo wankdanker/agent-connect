@@ -1,4 +1,7 @@
 <script lang="ts">
+	// A modal that slides in from the right as a full-height sheet, or, with `centered`, a
+	// small centred dialog for confirmations. Either way it is a native <dialog>: focus stays
+	// inside, Escape closes it, and the page behind is inert.
 	import type { Snippet } from 'svelte';
 	import { X } from '@lucide/svelte';
 
@@ -6,6 +9,7 @@
 		open = $bindable(false),
 		title,
 		wide = false,
+		centered = false,
 		children,
 		footer,
 		onclose
@@ -13,6 +17,7 @@
 		open?: boolean;
 		title: string;
 		wide?: boolean;
+		centered?: boolean;
 		children: Snippet;
 		footer?: Snippet;
 		onclose?: () => void;
@@ -29,6 +34,7 @@
 <dialog
 	bind:this={el}
 	class:wide
+	class:sheet={!centered}
 	aria-label={title}
 	onclose={() => {
 		open = false;
@@ -58,6 +64,52 @@
 	}
 	dialog.wide {
 		width: min(760px, calc(100vw - 32px));
+	}
+	dialog.sheet[open] {
+		display: flex;
+		flex-direction: column;
+	}
+	dialog.sheet {
+		inset: 0 0 0 auto;
+		margin: 0;
+		width: min(460px, 100vw);
+		max-width: 100vw;
+		height: 100dvh;
+		max-height: 100dvh;
+		border-width: 0 0 0 1px;
+		border-radius: 0;
+		animation: slide-in 0.18s ease-out;
+	}
+	dialog.sheet.wide {
+		width: min(720px, 100vw);
+	}
+	dialog.sheet::backdrop {
+		background: rgb(8 9 14 / 35%);
+		backdrop-filter: none;
+	}
+	dialog.sheet header {
+		padding: 16px 16px 12px 20px;
+		border-bottom: 1px solid var(--border);
+	}
+	dialog.sheet .body {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		align-content: start;
+		padding-top: 16px;
+	}
+	dialog.sheet footer {
+		border-radius: 0;
+	}
+	@keyframes slide-in {
+		from {
+			transform: translateX(100%);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		dialog.sheet {
+			animation: none;
+		}
 	}
 	dialog::backdrop {
 		background: rgb(8 9 14 / 55%);

@@ -930,7 +930,13 @@
 					</p>
 					{#each room.members ?? [] as p (p.user)}
 						<div class="role-row">
-							<b>{p.user}{p.user === session.user ? ' (you)' : ''}</b>
+							<span class="who">
+								<span class={['avatar', p.role === 'owner' ? 'own' : 'peer']}>
+									{initials(p.user)}
+								</span>
+								<b title={p.user}>{p.user}</b>
+								{#if p.user === session.user}<span class="faint small">you</span>{/if}
+							</span>
 							<select
 								aria-label={`Role of ${p.user}`}
 								value={p.role}
@@ -942,9 +948,15 @@
 								<option value="observer">Observer</option>
 							</select>
 							{#if p.user !== session.user}
-								<button class="btn danger sm" onclick={() => revokeMember(p.user)}>
+								<button
+									class="btn danger sm"
+									aria-label={`Remove ${p.user}`}
+									onclick={() => revokeMember(p.user)}
+								>
 									<UserMinus size={15} />Remove
 								</button>
+							{:else}
+								<span></span>
 							{/if}
 						</div>
 					{/each}
@@ -1423,16 +1435,30 @@
 		gap: 16px;
 	}
 	.role-row {
+		justify-self: stretch;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 9.5rem 6rem;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 0;
+		border-bottom: 1px solid var(--border);
+	}
+	.role-row:last-child {
+		border-bottom: 0;
+	}
+	.role-row .who {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		width: 100%;
-	}
-	.role-row b {
-		flex: 1;
 		min-width: 0;
+	}
+	.role-row .who b {
 		overflow: hidden;
 		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.role-row select {
+		width: 100%;
 	}
 	.group {
 		display: grid;

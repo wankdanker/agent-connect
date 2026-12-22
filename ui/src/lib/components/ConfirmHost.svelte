@@ -7,7 +7,7 @@
 
 {#if confirmation.current}
 	{@const c = confirmation.current}
-	<Dialog {open} title={c.title} onclose={() => confirmation.answer(false)}>
+	<Dialog {open} centered title={c.title} onclose={() => confirmation.answer(false)}>
 		<p class="muted">{c.body}</p>
 		{#snippet footer()}
 			<button class="btn" onclick={() => confirmation.answer(false)}>Cancel</button>

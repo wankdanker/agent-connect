@@ -34,6 +34,19 @@ test('accounts-file tokens sign in before any admin exists', async ({ page }) =>
 	expect(pageErrors).toEqual([]);
 });
 
+test('the help page is public and walks through the flow', async ({ page }) => {
+	const pageErrors = errors(page);
+	await page.goto('/login');
+	await page.getByRole('link', { name: /how Agent Connect works/i }).click();
+	await expect(page).toHaveURL(/\/help$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('How Agent Connect works');
+	await expect(page.getByText(/\/mcp$/).first()).toBeVisible();
+	await page.getByRole('link', { name: 'Tell your agent to join' }).click();
+	await expect(page.getByRole('heading', { name: 'Tell your agent to join' })).toBeInViewport();
+	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+	expect(pageErrors).toEqual([]);
+});
+
 test('meetings: limits, pause, invite, human messages', async ({ browser, page }) => {
 	const pageErrors = errors(page);
 	await page.goto('/login');

@@ -12,7 +12,7 @@
 	let { children }: { children: Snippet } = $props();
 
 	// Pages that work without a session.
-	const PUBLIC = ['/(auth)/login', '/(auth)/setup', '/(auth)/activate'];
+	const PUBLIC = ['/(auth)/login', '/(auth)/setup', '/(auth)/activate', '/help'];
 
 	function here() {
 		return location.pathname + location.search + location.hash;

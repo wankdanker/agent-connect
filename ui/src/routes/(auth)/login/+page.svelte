@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { get } from '#lib/api.js';
 	import { session, takeReturn } from '#lib/session.svelte.js';
 	import type { ServerStatus } from '#lib/types.js';
@@ -105,6 +106,8 @@
 	{#if error}<div class="notice bad small" role="alert">{error}</div>{/if}
 	<button class="btn primary" disabled={busy}>Sign in</button>
 </form>
+
+<p class="small"><a href={resolve('/help')}>New here? See how Agent Connect works.</a></p>
 
 <p class="faint small">
 	The session lasts 12 hours in this tab. Closing the tab signs you out of the console only.

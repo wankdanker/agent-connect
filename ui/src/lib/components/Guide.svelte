@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import { dialogs } from '#lib/ui.svelte.js';
 	import Dialog from './Dialog.svelte';
 	import CopyField from './CopyField.svelte';
@@ -34,5 +35,10 @@
 				can read the transcript.
 			</p>
 		</div>
+		<p>
+			<a href={resolve('/help')} onclick={() => (dialogs.guide = false)}>
+				The whole flow, step by step
+			</a>
+		</p>
 	</div>
 </Dialog>

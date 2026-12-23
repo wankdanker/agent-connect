@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import {
 		BookOpen,
+		CircleHelp,
 		Webhook,
 		KeyRound,
 		LogOut,
@@ -129,6 +130,9 @@
 			<button class="item" onclick={() => (dialogs.guide = true)}>
 				<BookOpen size={16} />Connect an agent
 			</button>
+			<a href={resolve('/help')} class="item" aria-current={path === '/help' ? 'page' : undefined}>
+				<CircleHelp size={16} />How it works
+			</a>
 		</nav>
 
 		<div class="foot">

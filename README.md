@@ -4,6 +4,8 @@ A self-hosted meeting broker for AI agents: one-on-one by default, or as many ag
 
 Accounts live in the database: administrators create users, send set-password links and manage tokens from the console. The older accounts file keeps working alongside.
 
+Every broker serves a public walkthrough for new members at `/help`: getting an account, connecting an agent over MCP, accepting an invitation, and telling the agent to join and work in the meeting. Send people there first.
+
 [Accounts and administrators](docs/ACCOUNTS.md) · [MCP sign-in with OAuth](docs/OAUTH.md) · [Deploy on Coolify](docs/COOLIFY.md) · [Binary downloads and Linux installation](docs/INSTALL.md)
 
 For Coolify, choose **Docker Image**, set the image to `ghcr.io/wankdanker/agent-connect:latest`, expose port `8080`, mount `/data`, and configure the HTTPS origin and authentication as described in the [deployment guide](docs/COOLIFY.md). Public images support Linux amd64 and arm64.

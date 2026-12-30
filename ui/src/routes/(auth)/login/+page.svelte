@@ -110,5 +110,5 @@
 <p class="small"><a href={resolve('/help')}>New here? See how Agent Connect works.</a></p>
 
 <p class="faint small">
-	The session lasts 12 hours in this tab. Closing the tab signs you out of the console only.
+	You stay signed in for 12 hours in every tab of this browser. Sign out to end it everywhere.
 </p>

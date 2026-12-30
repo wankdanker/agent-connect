@@ -47,7 +47,17 @@
 			if (session.ready && legacyLink()) void goto(here(), { replaceState: true });
 		};
 		window.addEventListener('hashchange', onHash);
-		return () => window.removeEventListener('hashchange', onHash);
+		// Signing out in another tab signs this one out too.
+		const unfollow = session.follow(() => {
+			if (!PUBLIC.includes(page.route.id ?? '')) {
+				setReturn(here());
+				void goto(resolve('/(auth)/login'), { replaceState: true });
+			}
+		});
+		return () => {
+			window.removeEventListener('hashchange', onHash);
+			unfollow();
+		};
 	});
 
 	$effect(() => {

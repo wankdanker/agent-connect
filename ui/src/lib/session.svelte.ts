@@ -1,8 +1,10 @@
-// The console session: a bearer kept in this tab's sessionStorage (`agent-connect.console`,
-// the same key and shape as earlier consoles, so a reload after an upgrade stays signed in).
+// The console session, stored under `agent-connect.console` (the key and shape earlier consoles
+// used, so a reload after an upgrade stays signed in).
 //
-// Locally the bearer is a 12-hour `acs_` session from a password or token sign-in; with an
-// external issuer it is the pasted access token itself.
+// Locally the bearer is a 12-hour `acs_` session from a password or token sign-in. It is kept in
+// localStorage, so every tab of this browser shares it until it expires or someone signs out.
+// With an external issuer the bearer is the pasted access token itself; that stays in this
+// tab's sessionStorage, because its lifetime is the provider's and the broker cannot revoke it.
 
 import { ApiError, post } from './api.js';
 import type { Me } from './types.js';
@@ -10,21 +12,50 @@ import type { Me } from './types.js';
 const KEY = 'agent-connect.console';
 const RETURN = 'agent-connect.return';
 
-function read<T>(key: string): T | null {
+type Saved = { token: string; local: boolean };
+
+function parse<T>(raw: string | null): T | null {
 	try {
-		return JSON.parse(sessionStorage.getItem(key) ?? 'null') as T | null;
+		return JSON.parse(raw ?? 'null') as T | null;
 	} catch {
 		return null;
 	}
 }
 
-function write(key: string, value: unknown) {
+function read<T>(key: string, store: () => Storage = () => sessionStorage): T | null {
 	try {
-		if (value === null) sessionStorage.removeItem(key);
-		else sessionStorage.setItem(key, JSON.stringify(value));
+		return parse<T>(store().getItem(key));
+	} catch {
+		return null;
+	}
+}
+
+function write(key: string, value: unknown, store: () => Storage = () => sessionStorage) {
+	try {
+		if (value === null) store().removeItem(key);
+		else store().setItem(key, JSON.stringify(value));
 	} catch {
 		/* Storage can be disabled by the browser. */
 	}
+}
+
+const shared = () => localStorage;
+
+/** The saved session: the browser-wide one, else one this tab kept (external issuer, or a
+ * session from a console before sessions were shared between tabs). */
+function load(): Saved | null {
+	return read<Saved>(KEY, shared) ?? read<Saved>(KEY);
+}
+
+/** Store the session where it belongs and remove it elsewhere. Writes only what changed: every
+ * write to the shared store reaches the other tabs. */
+function save(value: Saved | null) {
+	const here = value?.local ? shared : () => sessionStorage;
+	const there = value?.local ? () => sessionStorage : shared;
+	if (read<Saved>(KEY, there)) write(KEY, null, there);
+	const now = read<Saved>(KEY, here);
+	if (value ? now?.token !== value.token || now.local !== value.local : now)
+		write(KEY, value, here);
 }
 
 /** Where to go after signing in: kept out of the URL because it can carry an invitation secret. */
@@ -54,19 +85,43 @@ class Session {
 		return this.ready && !!this.user;
 	}
 
-	/** Restore the tab's session, if any. */
+	/** Restore the saved session, if any. */
 	async restore() {
-		const saved = read<{ token: string; local: boolean }>(KEY);
+		const saved = load();
 		if (saved?.token) {
 			this.token = saved.token;
 			this.local = saved.local !== false;
 			try {
 				await this.refresh();
-			} catch {
-				this.clear();
+				// Move a tab-only local session from an earlier console to the shared store.
+				save({ token: this.token, local: this.local });
+			} catch (e) {
+				// Other tabs share this session: keep it when the broker was only unreachable.
+				if (e instanceof ApiError && (e.status === 0 || e.status >= 500)) this.token = '';
+				else this.clear();
 			}
 		}
 		this.ready = true;
+	}
+
+	/** Follow sign-in and sign-out in this browser's other tabs. `signedOut` runs when another
+	 * tab ended the shared session; a different session there reloads this tab. */
+	follow(signedOut: () => void) {
+		const onStorage = (e: StorageEvent) => {
+			if (e.storageArea !== localStorage || (e.key !== KEY && e.key !== null)) return;
+			const next = parse<Saved>(e.newValue)?.token ?? '';
+			if (next === this.token) return;
+			if (!next) {
+				if (this.local && this.token) {
+					this.forget();
+					signedOut();
+				}
+			} else if (this.local || !this.token) {
+				location.reload();
+			}
+		};
+		window.addEventListener('storage', onStorage);
+		return () => window.removeEventListener('storage', onStorage);
 	}
 
 	async signInWithPassword(username: string, password: string) {
@@ -87,10 +142,11 @@ class Session {
 		try {
 			await this.refresh();
 		} catch (e) {
-			this.clear();
+			// A failed sign-in leaves the session other tabs share alone.
+			this.forget();
 			throw e;
 		}
-		write(KEY, { token, local });
+		save({ token, local });
 		this.ready = true;
 	}
 
@@ -128,7 +184,12 @@ class Session {
 	}
 
 	clear() {
-		write(KEY, null);
+		save(null);
+		this.forget();
+	}
+
+	/** Drop the session in this tab only. */
+	forget() {
 		this.token = this.user = '';
 		this.admin = this.password = this.file = false;
 	}

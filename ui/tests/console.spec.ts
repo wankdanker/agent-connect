@@ -9,7 +9,7 @@ test.describe.configure({ mode: 'serial' });
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const budget = (page: Page) => page.locator('.budget');
 
-test('accounts-file tokens sign in before any admin exists', async ({ page }) => {
+test('accounts-file tokens sign in before any admin exists', async ({ browser, page }) => {
 	const pageErrors = errors(page);
 	await page.goto('/');
 	await expect(page).toHaveURL(/\/login$/);
@@ -17,14 +17,14 @@ test('accounts-file tokens sign in before any admin exists', async ({ page }) =>
 	await signInWithToken(page, TOKENS.alice.human);
 
 	const key = await page.evaluate(
-		() => JSON.parse(sessionStorage.getItem('agent-connect.console')!).token as string
+		() => JSON.parse(localStorage.getItem('agent-connect.console')!).token as string
 	);
 	expect(key.startsWith('acs_')).toBe(true);
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
-	// Agent tokens cannot open the console.
-	const other = await page.context().newPage();
+	// Agent tokens cannot open the console (a separate browser profile: tabs share a session).
+	const other = await browser.newPage();
 	await other.goto('/login');
 	await other.getByRole('tab', { name: 'Access token' }).click();
 	await other.getByLabel('Human access token').fill(TOKENS.bob.agent);
@@ -697,15 +697,23 @@ test('OAuth consent through the legacy /?authorize= redirect', async ({ page }) 
 	expect(await tools()).toBe(401);
 });
 
-test('signing out ends the console session', async ({ page }) => {
+test('the session is shared by tabs, and signing out ends it everywhere', async ({ page }) => {
 	await page.goto('/login');
 	await signInWithPassword(page, 'alice', 'alice-password');
 	const key = await page.evaluate(
-		() => JSON.parse(sessionStorage.getItem('agent-connect.console')!).token as string
+		() => JSON.parse(localStorage.getItem('agent-connect.console')!).token as string
 	);
+
+	// A new tab opens signed in.
+	const other = await page.context().newPage();
+	await other.goto('/settings/tokens');
+	await expect(other.getByRole('button', { name: 'Sign out' })).toBeVisible();
+
 	await page.getByRole('button', { name: 'Sign out' }).click();
 	await expect(page).toHaveURL(/\/login$/);
-	expect(await page.evaluate(() => sessionStorage.getItem('agent-connect.console'))).toBeNull();
+	expect(await page.evaluate(() => localStorage.getItem('agent-connect.console'))).toBeNull();
+	await expect(other).toHaveURL(/\/login$/);
+	await other.close();
 	const after = await page.request.post('/v1/list', {
 		headers: { Authorization: `Bearer ${key}` },
 		data: {}
